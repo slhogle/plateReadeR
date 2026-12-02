@@ -23,7 +23,12 @@ downstream analysis.
 | [`read_bioscreen()`](https://slhogle.github.io/plateReadeR/reference/read_bioscreen.md) | Bioscreen C | UTF-16 text or csv, one or two 100-well plates |
 
 The time course readers return one row per well per time point, with
-`plate_id` and `well` identifying the well.
+`plate_id` and `well` identifying the well. The QC and plotting
+functions take a data frame first and return one, so they chain with
+`|>`. Columns are chosen with tidy selection, and the QC functions
+respect
+[`dplyr::group_by()`](https://dplyr.tidyverse.org/reference/group_by.html)
+and `.by`, so data stacked from several runs can be grouped by run.
 
 ## Installation
 
@@ -48,6 +53,17 @@ read_logphase_txt(f) |>
   blank_correct(smooth = TRUE) |>
   flag_no_growth() |>
   plot_plate(plate = "Plate 1", smooth = TRUE)
+```
+
+Several runs stacked together reuse the same plate and well ids, so
+group by run:
+
+``` r
+
+runs |>
+  dplyr::group_by(run) |>
+  blank_correct(blank = well %in% c("A01", "H12")) |>
+  smooth_od()
 ```
 
 See

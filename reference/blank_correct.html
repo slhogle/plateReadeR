@@ -54,7 +54,8 @@ is not allowed). The original <code>od</code> is kept. Two ways to define the bl
 <span>  n_reads <span class="op">=</span> <span class="fl">5</span>,</span>
 <span>  od <span class="op">=</span> <span class="st">"od"</span>,</span>
 <span>  smooth <span class="op">=</span> <span class="cn">FALSE</span>,</span>
-<span>  window <span class="op">=</span> <span class="fl">5</span></span>
+<span>  window <span class="op">=</span> <span class="fl">5</span>,</span>
+<span>  .by <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -67,9 +68,17 @@ is not allowed). The original <code>od</code> is kept. Two ways to define the bl
 
 
 <dt id="arg-blank">blank<a class="anchor" aria-label="anchor" href="#arg-blank"></a></dt>
-<dd><p><code>NULL</code> to use each well's initial reads, or the blank well(s).
-Give a data frame with columns <code>plate_id</code> and <code>well</code>, or, when <code>data</code>
-has no <code>plate_id</code> column, a character vector of well ids.</p></dd>
+<dd><p>Which wells are blanks. One of:</p><ul><li><p><code>NULL</code> (default): no blank wells; use each well's initial reads.</p></li>
+<li><p>A logical expression on the columns of <code>data</code>, such as
+<code>well %in% c("A01", "B01")</code>. Rows where it is <code>TRUE</code> are blank reads.
+It is evaluated row by row, so the same wells act as blanks on every
+plate and in every group unless the expression says otherwise.</p></li>
+<li><p>A data frame of blank wells with columns <code>plate_id</code> and <code>well</code> (or just
+<code>well</code> if <code>data</code> has no <code>plate_id</code>). It may also have grouping columns
+to give different blank wells per group; grouping columns it lacks mean
+the same wells are blanks in every group.</p></li>
+<li><p>A character vector of well ids, when <code>data</code> has no <code>plate_id</code> column.</p></li>
+</ul></dd>
 
 
 <dt id="arg-n-reads">n_reads<a class="anchor" aria-label="anchor" href="#arg-n-reads"></a></dt>
@@ -77,7 +86,9 @@ has no <code>plate_id</code> column, a character vector of well ids.</p></dd>
 
 
 <dt id="arg-od">od<a class="anchor" aria-label="anchor" href="#arg-od"></a></dt>
-<dd><p>Name of the OD column.</p></dd>
+<dd><p>&lt;<code><a href="https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html" class="external-link">tidy-select</a></code>&gt; The OD column, as a
+bare name or a string. Use <code>all_of(var)</code> for a
+name stored in a variable.</p></dd>
 
 
 <dt id="arg-smooth">smooth<a class="anchor" aria-label="anchor" href="#arg-smooth"></a></dt>
@@ -88,26 +99,50 @@ corrected OD with <code><a href="smooth_od.html">smooth_od()</a></code>. Off by 
 <dt id="arg-window">window<a class="anchor" aria-label="anchor" href="#arg-window"></a></dt>
 <dd><p>Window size for smoothing; see <code><a href="smooth_od.html">smooth_od()</a></code>.</p></dd>
 
+
+<dt id="arg--by">.by<a class="anchor" aria-label="anchor" href="#arg--by"></a></dt>
+<dd><p>&lt;<code><a href="https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html" class="external-link">tidy-select</a></code>&gt; Optional columns to
+group by for this call only, as an alternative to <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code>. See
+the "Wells and groups" section.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p><code>data</code> with added columns <code>blank_od</code> (the value subtracted at that
 row) and <code>od_corrected</code> (<code>od - blank_od</code>, never below zero), plus
-<code>od_corrected_rollmean</code> if <code>smooth = TRUE</code>.</p>
+<code>od_corrected_rollmean</code> if <code>smooth = TRUE</code>. Existing columns of these
+names are replaced.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
 
-<ul><li><p><strong>Blank wells</strong> (<code>blank</code> supplied): the blank is the OD of the specified
-well(s), matched by time point within the same plate. If several blank
-wells are given for a plate their ODs are averaged at each time point.
-Every well on a plate is corrected using the blank well(s) of that plate,
-so each plate in <code>data</code> needs at least one blank well. Times must line up
-between wells, which the readers ensure by snapping times (see
-<code><a href="snap_hours.html">snap_hours()</a></code>).</p></li>
+<ul><li><p><strong>Blank wells</strong> (<code>blank</code> supplied): the blank is the OD of the blank
+well(s), matched by time point within the same plate. If a plate has
+several blank wells their ODs are averaged at each time point. Every well
+on a plate is corrected using the blank well(s) of that plate, so each
+plate in <code>data</code> needs at least one blank well. For grouped data the blank
+comes from the same plate in the same group. Times must line up between
+wells, which the readers ensure by snapping times (see <code><a href="snap_hours.html">snap_hours()</a></code>).</p></li>
 <li><p><strong>Initial reads</strong> (<code>blank = NULL</code>): each well is corrected by the mean of
 its own first <code>n_reads</code> reads.</p></li>
 </ul></div>
+    <div class="section level2">
+    <h2 id="wells-and-groups">Wells and groups<a class="anchor" aria-label="anchor" href="#wells-and-groups"></a></h2>
+
+
+<p>A well is identified by <code>plate_id</code> and <code>well</code> (or <code>well</code> alone if there is
+no <code>plate_id</code> column). If <code>data</code> is grouped with <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code>, or
+<code>.by</code> is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when <code>data</code> stacks several
+runs or files: plate and well ids repeat between runs, so group by the
+columns that tell the runs apart (for example <code>group_by(substrate, run)</code> or
+<code>.by = c(substrate, run)</code>).</p>
+<p>As in dplyr, grouped input gives grouped output, while <code>.by</code> applies to the
+one call and returns ungrouped data. <code>.by</code> can't be used on data that is
+already grouped. The class of <code>data</code> (data frame or tibble) is kept.</p>
+<p>A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.</p>
+    </div>
 
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
@@ -130,6 +165,22 @@ its own first <code>n_reads</code> reads.</p></li>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span>    <span style="text-decoration: underline;">2</span>700 0.75   Plate 1  001            1 0.073    0.072      0.001<span style="text-decoration: underline;">00</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 3,990 more rows</span></span>
 <span class="r-in"><span><span class="co"># wells 001 and 002 on each plate are blanks</span></span></span>
+<span class="r-in"><span><span class="fu">blank_correct</span><span class="op">(</span><span class="va">d</span>, blank <span class="op">=</span> <span class="va">well</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"001"</span>, <span class="st">"002"</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 4,000 × 8</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    seconds  hours plate_id well  well_index    od blank_od od_corrected</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>      <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span> <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>      <span style="color: #949494; font-style: italic;">&lt;int&gt;</span> <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>        <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span>       0 0      Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span>     300 0.083<span style="text-decoration: underline;">3</span> Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span>     600 0.167  Plate 1  001            1 0.072   0.072      0       </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span>     900 0.25   Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span>    <span style="text-decoration: underline;">1</span>200 0.333  Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span>    <span style="text-decoration: underline;">1</span>500 0.417  Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span>    <span style="text-decoration: underline;">1</span>800 0.5    Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span>    <span style="text-decoration: underline;">2</span>100 0.583  Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span>    <span style="text-decoration: underline;">2</span>400 0.667  Plate 1  001            1 0.072   0.072      0       </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span>    <span style="text-decoration: underline;">2</span>700 0.75   Plate 1  001            1 0.073   0.072<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 3,990 more rows</span></span>
+<span class="r-in"><span><span class="co"># the same, with a table of blank wells</span></span></span>
 <span class="r-in"><span><span class="va">blanks</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span></span></span>
 <span class="r-in"><span>  plate_id <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"Plate 1"</span>, <span class="st">"Plate 2"</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">2</span><span class="op">)</span>,</span></span>
 <span class="r-in"><span>  well <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"001"</span>, <span class="st">"002"</span>, <span class="st">"001"</span>, <span class="st">"002"</span><span class="op">)</span></span></span>
@@ -149,6 +200,45 @@ its own first <code>n_reads</code> reads.</p></li>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span>    <span style="text-decoration: underline;">2</span>400 0.667  Plate 1  001            1 0.072   0.072      0       </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span>    <span style="text-decoration: underline;">2</span>700 0.75   Plate 1  001            1 0.073   0.072<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 3,990 more rows</span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># two runs that reuse the same plate and well ids: group by run</span></span></span>
+<span class="r-in"><span><span class="va">runs</span> <span class="op">&lt;-</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/bind_rows.html" class="external-link">bind_rows</a></span><span class="op">(</span>a <span class="op">=</span> <span class="va">d</span>, b <span class="op">=</span> <span class="va">d</span>, .id <span class="op">=</span> <span class="st">"run"</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">runs</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">group_by</a></span><span class="op">(</span><span class="va">run</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu">blank_correct</span><span class="op">(</span>blank <span class="op">=</span> <span class="va">well</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"001"</span>, <span class="st">"002"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="smooth_od.html">smooth_od</a></span><span class="op">(</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 8,000 × 10</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># Groups:   run [2]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    run   seconds  hours plate_id well  well_index    od blank_od od_corrected</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span> <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>      <span style="color: #949494; font-style: italic;">&lt;int&gt;</span> <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>        <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> a           0 0      Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span> a         300 0.083<span style="text-decoration: underline;">3</span> Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span> a         600 0.167  Plate 1  001            1 0.072   0.072      0       </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span> a         900 0.25   Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span> a        <span style="text-decoration: underline;">1</span>200 0.333  Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span> a        <span style="text-decoration: underline;">1</span>500 0.417  Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span> a        <span style="text-decoration: underline;">1</span>800 0.5    Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> a        <span style="text-decoration: underline;">2</span>100 0.583  Plate 1  001            1 0.072   0.071<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> a        <span style="text-decoration: underline;">2</span>400 0.667  Plate 1  001            1 0.072   0.072      0       </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> a        <span style="text-decoration: underline;">2</span>700 0.75   Plate 1  001            1 0.073   0.072<span style="text-decoration: underline;">5</span>     0.000<span style="text-decoration: underline;">500</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 7,990 more rows</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 1 more variable: od_corrected_rollmean &lt;dbl&gt;</span></span>
+<span class="r-in"><span><span class="co"># or for one call only</span></span></span>
+<span class="r-in"><span><span class="fu">blank_correct</span><span class="op">(</span><span class="va">runs</span>, .by <span class="op">=</span> <span class="va">run</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 8,000 × 9</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    run   seconds  hours plate_id well  well_index    od blank_od od_corrected</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span> <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>      <span style="color: #949494; font-style: italic;">&lt;int&gt;</span> <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>        <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> a           0 0      Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span> a         300 0.083<span style="text-decoration: underline;">3</span> Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span> a         600 0.167  Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span> a         900 0.25   Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span> a        <span style="text-decoration: underline;">1</span>200 0.333  Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span> a        <span style="text-decoration: underline;">1</span>500 0.417  Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span> a        <span style="text-decoration: underline;">1</span>800 0.5    Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> a        <span style="text-decoration: underline;">2</span>100 0.583  Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> a        <span style="text-decoration: underline;">2</span>400 0.667  Plate 1  001            1 0.072    0.072      0      </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> a        <span style="text-decoration: underline;">2</span>700 0.75   Plate 1  001            1 0.073    0.072      0.001<span style="text-decoration: underline;">00</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 7,990 more rows</span></span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

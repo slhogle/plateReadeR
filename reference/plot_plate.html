@@ -88,13 +88,17 @@ a single plate or has no <code>plate_id</code> column.</p></dd>
 
 
 <dt id="arg-od">od<a class="anchor" aria-label="anchor" href="#arg-od"></a></dt>
-<dd><p>Name of the OD column to plot. Defaults to <code>"od_corrected"</code> if
-present, otherwise <code>"od"</code>.</p></dd>
+<dd><p>&lt;<code><a href="https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html" class="external-link">tidy-select</a></code>&gt; The OD column to
+plot, as a bare name or a string. Use <code>all_of(var)</code> for a
+name stored in a variable. Defaults to <code>od_corrected</code> if present,
+otherwise <code>od</code>.</p></dd>
 
 
 <dt id="arg-flags">flags<a class="anchor" aria-label="anchor" href="#arg-flags"></a></dt>
-<dd><p>Names of logical flag columns to colour by. Defaults to all of
-<code>flag_saturated</code>, <code>flag_negative</code> and <code>flag_no_growth</code> found in <code>data</code>.</p></dd>
+<dd><p>&lt;<code><a href="https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html" class="external-link">tidy-select</a></code>&gt; Logical flag
+columns to colour by, for example <code>starts_with("flag_")</code>. Defaults to
+all of <code>flag_saturated</code>, <code>flag_negative</code> and <code>flag_no_growth</code> found in
+<code>data</code>.</p></dd>
 
 
 <dt id="arg-smooth">smooth<a class="anchor" aria-label="anchor" href="#arg-smooth"></a></dt>
@@ -116,13 +120,22 @@ otherwise computes it with <code><a href="smooth_od.html">smooth_od()</a></code>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A ggplot object.</p>
     </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>If <code>data</code> is grouped with <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code> (for example by run), each
+well is drawn as one line per group, so runs that share plate and well ids
+are not joined into one line.</p>
+    </div>
 
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="va">f</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"extdata"</span>, <span class="st">"logphase600_example.txt"</span>, package <span class="op">=</span> <span class="st">"plateReadeR"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu"><a href="read_logphase_txt.html">read_logphase_txt</a></span><span class="op">(</span><span class="va">f</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu"><a href="flag_no_growth.html">flag_no_growth</a></span><span class="op">(</span><span class="fu"><a href="blank_correct.html">blank_correct</a></span><span class="op">(</span><span class="fu"><a href="flag_od_range.html">flag_od_range</a></span><span class="op">(</span><span class="va">d</span>, saturation <span class="op">=</span> <span class="fl">2</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="fu">plot_plate</span><span class="op">(</span><span class="va">d</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">d</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="flag_od_range.html">flag_od_range</a></span><span class="op">(</span>saturation <span class="op">=</span> <span class="fl">2</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="blank_correct.html">blank_correct</a></span><span class="op">(</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="flag_no_growth.html">flag_no_growth</a></span><span class="op">(</span><span class="op">)</span> <span class="op">|&gt;</span></span></span>
+<span class="r-in"><span>  <span class="fu">plot_plate</span><span class="op">(</span>smooth <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-plt img"><img src="plot_plate-1.png" alt="" width="700" height="433"></span>
 </code></pre></div>
     </div>

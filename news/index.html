@@ -69,6 +69,20 @@
 <code><a href="../reference/smooth_od.html">smooth_od()</a></code> applies a centered rolling mean (5 points by default). Smoothing is off by default.</li>
 <li>
 <code><a href="../reference/flag_no_growth.html">flag_no_growth()</a></code> flags wells whose blank-corrected OD never rises.</li>
+<li>The QC functions (<code><a href="../reference/flag_od_range.html">flag_od_range()</a></code>, <code><a href="../reference/blank_correct.html">blank_correct()</a></code>, <code><a href="../reference/smooth_od.html">smooth_od()</a></code>, <code><a href="../reference/flag_no_growth.html">flag_no_growth()</a></code>) respect <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code>: grouping columns are added to the <code>plate_id</code> + <code>well</code> key and the result stays grouped. Runs that reuse plate and well ids can be stacked and grouped by run without being pooled. With named blank wells, the blank comes from the same plate in the same group; <code>blank</code> may include grouping columns to give different blanks per group.</li>
+<li>The QC functions warn when a well has more than one read at the same time point (usually runs stacked without grouping).</li>
+</ul></div>
+<div class="section level3">
+<h3 id="tidyverse-interface-0-0-0-9000">Tidyverse interface<a class="anchor" aria-label="anchor" href="#tidyverse-interface-0-0-0-9000"></a></h3>
+<ul><li>Column arguments use tidy selection: <code>od</code> in the QC functions and <code><a href="../reference/plot_plate.html">plot_plate()</a></code> takes a bare name or a string (<code>od = od_corrected</code>), and <code>plot_plate(flags = )</code> takes a selection such as <code>starts_with("flag_")</code>.</li>
+<li>The QC functions take <code>.by</code> for per-call grouping, as in dplyr 1.1. As in dplyr, grouped input stays grouped, <code>.by</code> returns ungrouped data, and the two can’t be combined. The class of the input (data frame or tibble) is kept.</li>
+<li>
+<code>blank_correct(blank = )</code> also takes a logical expression on the columns, such as <code>well %in% c("A01", "B01")</code>.</li>
+<li>
+<code><a href="../reference/plot_plate.html">plot_plate()</a></code> draws one line per well within each group, so grouped runs that share plate and well ids are not joined.</li>
+<li>Errors and warnings use cli and report the user’s call.</li>
+<li>Rows with a missing <code>plate_id</code> (the Bioscreen <code>Blank</code> column with <code>keep_blank = TRUE</code>) now form their own well in the QC functions; before, they were dropped from the per-well calculation and got <code>FALSE</code> or <code>0</code>.</li>
+<li>Internals use dplyr, tidyr, purrr and stringr; these, cli, tidyselect and vctrs are now imported. The package needs R 4.1 or later.</li>
 </ul></div>
 <div class="section level3">
 <h3 id="plotting-0-0-0-9000">Plotting<a class="anchor" aria-label="anchor" href="#plotting-0-0-0-9000"></a></h3>

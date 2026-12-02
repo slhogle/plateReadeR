@@ -9,7 +9,14 @@ left to you.
 ``` r
 
 library(plateReadeR)
+library(dplyr)
 ```
+
+Every function takes a data frame first and returns one, so the steps
+chain with the pipe. Columns are chosen with tidy selection (a bare name
+or a string, as in `od = od_corrected`) and the QC functions respect
+[`group_by()`](https://dplyr.tidyverse.org/reference/group_by.html) and
+`.by`, as in dplyr.
 
 ## Read
 
@@ -84,9 +91,59 @@ read_logphase_xlsx(xf, sheet = "procedure")[c(
 #> # ℹ 1 more variable: temperature_setpoint_c <dbl>
 ```
 
-Wells are only identified using `plate_id` and `well`, in every reader.
-You will need to join these to your own metadata file to make them
-unique across runs.
+Every reader identifies a well by `plate_id` and `well`. These repeat
+between runs (every run has a `"Plate 1"` and a well `A01`), so when you
+stack several runs, add your own run or sample columns and group by them
+with
+[`group_by()`](https://dplyr.tidyverse.org/reference/group_by.html), or
+name them in `.by` for a single call. The QC functions add the grouping
+columns to the well key, so wells from different runs are never pooled.
+As in dplyr, grouped input stays grouped and `.by` returns ungrouped
+data:
+
+``` r
+
+runs <- bind_rows(run1 = d, run2 = d, .id = "run")
+runs |>
+  group_by(run) |>
+  blank_correct() |>
+  smooth_od()
+#> # A tibble: 27,840 × 9
+#> # Groups:   run [2]
+#>    run   seconds hours well     od plate_id blank_od od_corrected
+#>    <chr>   <dbl> <dbl> <chr> <dbl> <chr>       <dbl>        <dbl>
+#>  1 run1        0 0     A01   0.116 Plate 1     0.116     0       
+#>  2 run1     1200 0.333 A01   0.116 Plate 1     0.116     0       
+#>  3 run1     2400 0.667 A01   0.116 Plate 1     0.116     0       
+#>  4 run1     3600 1     A01   0.117 Plate 1     0.116     0.000600
+#>  5 run1     4800 1.33  A01   0.117 Plate 1     0.116     0.000600
+#>  6 run1     6000 1.67  A01   0.118 Plate 1     0.116     0.00160 
+#>  7 run1     7200 2     A01   0.119 Plate 1     0.116     0.00260 
+#>  8 run1     8400 2.33  A01   0.119 Plate 1     0.116     0.00260 
+#>  9 run1     9600 2.67  A01   0.119 Plate 1     0.116     0.00260 
+#> 10 run1    10800 3     A01   0.119 Plate 1     0.116     0.00260 
+#> # ℹ 27,830 more rows
+#> # ℹ 1 more variable: od_corrected_rollmean <dbl>
+
+blank_correct(runs, .by = run)
+#> # A tibble: 27,840 × 8
+#>    run   seconds hours well     od plate_id blank_od od_corrected
+#>    <chr>   <dbl> <dbl> <chr> <dbl> <chr>       <dbl>        <dbl>
+#>  1 run1        0 0     A01   0.116 Plate 1     0.116     0       
+#>  2 run1     1200 0.333 A01   0.116 Plate 1     0.116     0       
+#>  3 run1     2400 0.667 A01   0.116 Plate 1     0.116     0       
+#>  4 run1     3600 1     A01   0.117 Plate 1     0.116     0.000600
+#>  5 run1     4800 1.33  A01   0.117 Plate 1     0.116     0.000600
+#>  6 run1     6000 1.67  A01   0.118 Plate 1     0.116     0.00160 
+#>  7 run1     7200 2     A01   0.119 Plate 1     0.116     0.00260 
+#>  8 run1     8400 2.33  A01   0.119 Plate 1     0.116     0.00260 
+#>  9 run1     9600 2.67  A01   0.119 Plate 1     0.116     0.00260 
+#> 10 run1    10800 3     A01   0.119 Plate 1     0.116     0.00260 
+#> # ℹ 27,830 more rows
+```
+
+If a well has two reads at the same time point, the QC functions warn,
+because that usually means runs were stacked without grouping.
 
 ## Flag saturated and negative OD
 
@@ -98,10 +155,13 @@ be selected by the user. There is no default.
 ``` r
 
 d <- flag_od_range(d, saturation = 2)
-table(unique(d[c("well", "flag_saturated", "flag_negative")])[-1])
-#>               flag_negative
-#> flag_saturated FALSE
-#>          FALSE    96
+d |>
+  distinct(well, flag_saturated, flag_negative) |>
+  count(flag_saturated, flag_negative)
+#> # A tibble: 1 × 3
+#>   flag_saturated flag_negative     n
+#>   <lgl>          <lgl>         <int>
+#> 1 FALSE          FALSE            96
 ```
 
 ## Blank-correct
@@ -116,7 +176,10 @@ then subtracted.
 ``` r
 
 d <- blank_correct(d)
-d[d$well == "A09", c("hours", "od", "blank_od", "od_corrected")][1:5, ]
+d |>
+  filter(well == "A09") |>
+  select(hours, od, blank_od, od_corrected) |>
+  head(5)
 #> # A tibble: 5 × 4
 #>   hours    od blank_od od_corrected
 #>   <dbl> <dbl>    <dbl>        <dbl>
@@ -127,14 +190,17 @@ d[d$well == "A09", c("hours", "od", "blank_od", "od_corrected")][1:5, ]
 #> 5 1.33  0.122    0.120     0.00160
 ```
 
-Alternatively, you can name the blank wells. They are matched by time
-within the same plate. If multiple blanks are supplied they are
-averaged. (Not run here, because which wells are blanks depends on your
-plate layout.)
+Alternatively, you can name the blank wells, either with a logical
+expression on the columns or with a table of `plate_id` and `well`.
+Blank reads are matched by time within the same plate (and group). If a
+plate has several blanks they are averaged. (Not run here, because which
+wells are blanks depends on your plate layout.)
 
 ``` r
 
-blanks <- data.frame(plate_id = "Plate 1", well = c("A01", "B01"))
+blank_correct(d, blank = well %in% c("A01", "B01"))
+
+blanks <- tibble::tibble(plate_id = "Plate 1", well = c("A01", "B01"))
 blank_correct(d, blank = blanks)
 ```
 
@@ -148,10 +214,14 @@ wells you know do and do not grow.
 ``` r
 
 d <- flag_no_growth(d, min_rise = 0.05)
-table(unique(d[c("well", "flag_no_growth")])$flag_no_growth)
-#> 
-#> FALSE  TRUE 
-#>    30    66
+d |>
+  distinct(well, flag_no_growth) |>
+  count(flag_no_growth)
+#> # A tibble: 2 × 2
+#>   flag_no_growth     n
+#>   <lgl>          <int>
+#> 1 FALSE             30
+#> 2 TRUE              66
 ```
 
 ## Smooth
@@ -235,22 +305,14 @@ b <- b |>
   blank_correct(smooth = TRUE) |>
   flag_no_growth()
 
-unique(b[c(
-  "plate_id",
-  "well",
-  "flag_saturated",
-  "flag_negative",
-  "flag_no_growth"
-)]) |>
-  subset(select = -well) |>
-  aggregate(
-    cbind(flag_saturated, flag_negative, flag_no_growth) ~ plate_id,
-    data = _,
-    FUN = sum
-  )
+b |>
+  distinct(plate_id, well, pick(starts_with("flag_"))) |>
+  summarise(across(starts_with("flag_"), sum), .by = plate_id)
+#> # A tibble: 2 × 4
 #>   plate_id flag_saturated flag_negative flag_no_growth
-#> 1  Plate 1              0             0              0
-#> 2  Plate 2              0             0             30
+#>   <chr>             <int>         <int>          <int>
+#> 1 Plate 1               0             0              0
+#> 2 Plate 2               0             0             30
 ```
 
 Wells on a Bioscreen plate are laid out as a square grid of numbers

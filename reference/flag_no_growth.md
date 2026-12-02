@@ -10,7 +10,13 @@ against known growing and non-growing wells.
 ## Usage
 
 ``` r
-flag_no_growth(data, min_rise = 0.05, n_reads = 5, od = "od_corrected")
+flag_no_growth(
+  data,
+  min_rise = 0.05,
+  n_reads = 5,
+  od = "od_corrected",
+  .by = NULL
+)
 ```
 
 ## Arguments
@@ -31,19 +37,49 @@ flag_no_growth(data, min_rise = 0.05, n_reads = 5, od = "od_corrected")
 
 - od:
 
-  Name of the blank-corrected OD column.
+  \<[`tidy-select`](https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html)\>
+  The blank-corrected OD column, as a bare name or a string. Use
+  `all_of(var)` for a name stored in a variable.
+
+- .by:
+
+  \<[`tidy-select`](https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html)\>
+  Optional columns to group by for this call only, as an alternative to
+  [`dplyr::group_by()`](https://dplyr.tidyverse.org/reference/group_by.html).
+  See the "Wells and groups" section.
 
 ## Value
 
 `data` with added well-level logical column `flag_no_growth`. It is `NA`
 for wells with no readings (for example unused wells).
 
+## Wells and groups
+
+A well is identified by `plate_id` and `well` (or `well` alone if there
+is no `plate_id` column). If `data` is grouped with
+[`dplyr::group_by()`](https://dplyr.tidyverse.org/reference/group_by.html),
+or `.by` is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when `data` stacks
+several runs or files: plate and well ids repeat between runs, so group
+by the columns that tell the runs apart (for example
+`group_by(substrate, run)` or `.by = c(substrate, run)`).
+
+As in dplyr, grouped input gives grouped output, while `.by` applies to
+the one call and returns ungrouped data. `.by` can't be used on data
+that is already grouped. The class of `data` (data frame or tibble) is
+kept.
+
+A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.
+
 ## Examples
 
 ``` r
 f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
-d <- flag_no_growth(blank_correct(read_bioscreen(f)))
-unique(d[c("plate_id", "well", "flag_no_growth")])
+d <- read_bioscreen(f) |>
+  blank_correct() |>
+  flag_no_growth()
+dplyr::distinct(d, plate_id, well, flag_no_growth)
 #> # A tibble: 200 × 3
 #>    plate_id well  flag_no_growth
 #>    <chr>    <chr> <lgl>         

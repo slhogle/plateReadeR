@@ -96,7 +96,7 @@
 </tr>
 </tbody>
 </table>
-<p>The time course readers return one row per well per time point, with <code>plate_id</code> and <code>well</code> identifying the well.</p>
+<p>The time course readers return one row per well per time point, with <code>plate_id</code> and <code>well</code> identifying the well. The QC and plotting functions take a data frame first and return one, so they chain with <code>|&gt;</code>. Columns are chosen with tidy selection, and the QC functions respect <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code> and <code>.by</code>, so data stacked from several runs can be grouped by run.</p>
 <div class="section level2">
 <h2 id="installation">Installation<a class="anchor" aria-label="anchor" href="#installation"></a>
 </h2>
@@ -118,6 +118,12 @@
 <span>  <span class="fu"><a href="reference/blank_correct.html">blank_correct</a></span><span class="op">(</span>smooth <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="reference/flag_no_growth.html">flag_no_growth</a></span><span class="op">(</span><span class="op">)</span> <span class="op">|&gt;</span></span>
 <span>  <span class="fu"><a href="reference/plot_plate.html">plot_plate</a></span><span class="op">(</span>plate <span class="op">=</span> <span class="st">"Plate 1"</span>, smooth <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div>
+<p>Several runs stacked together reuse the same plate and well ids, so group by run:</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">runs</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">group_by</a></span><span class="op">(</span><span class="va">run</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="reference/blank_correct.html">blank_correct</a></span><span class="op">(</span>blank <span class="op">=</span> <span class="va">well</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"A01"</span>, <span class="st">"H12"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu"><a href="reference/smooth_od.html">smooth_od</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p>See <code><a href="articles/plateReadeR.html">vignette("plateReadeR")</a></code> for the full workflow, including the Bioscreen reader.</p>
 </div>
 </div>

@@ -38,14 +38,17 @@ plot_plate(
 
 - od:
 
-  Name of the OD column to plot. Defaults to `"od_corrected"` if
-  present, otherwise `"od"`.
+  \<[`tidy-select`](https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html)\>
+  The OD column to plot, as a bare name or a string. Use `all_of(var)`
+  for a name stored in a variable. Defaults to `od_corrected` if
+  present, otherwise `od`.
 
 - flags:
 
-  Names of logical flag columns to colour by. Defaults to all of
-  `flag_saturated`, `flag_negative` and `flag_no_growth` found in
-  `data`.
+  \<[`tidy-select`](https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html)\>
+  Logical flag columns to colour by, for example `starts_with("flag_")`.
+  Defaults to all of `flag_saturated`, `flag_negative` and
+  `flag_no_growth` found in `data`.
 
 - smooth:
 
@@ -70,11 +73,21 @@ plot_plate(
 
 A ggplot object.
 
+## Details
+
+If `data` is grouped with
+[`dplyr::group_by()`](https://dplyr.tidyverse.org/reference/group_by.html)
+(for example by run), each well is drawn as one line per group, so runs
+that share plate and well ids are not joined into one line.
+
 ## Examples
 
 ``` r
 f <- system.file("extdata", "logphase600_example.txt", package = "plateReadeR")
 d <- read_logphase_txt(f)
-d <- flag_no_growth(blank_correct(flag_od_range(d, saturation = 2)))
-plot_plate(d)
+d |>
+  flag_od_range(saturation = 2) |>
+  blank_correct() |>
+  flag_no_growth() |>
+  plot_plate(smooth = TRUE)
 ```

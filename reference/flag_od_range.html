@@ -48,7 +48,7 @@ value, so wells can be filtered directly.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">flag_od_range</span><span class="op">(</span><span class="va">data</span>, <span class="va">saturation</span>, od <span class="op">=</span> <span class="st">"od"</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">flag_od_range</span><span class="op">(</span><span class="va">data</span>, <span class="va">saturation</span>, od <span class="op">=</span> <span class="st">"od"</span>, .by <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -64,7 +64,15 @@ value, so wells can be filtered directly.</p>
 
 
 <dt id="arg-od">od<a class="anchor" aria-label="anchor" href="#arg-od"></a></dt>
-<dd><p>Name of the OD column.</p></dd>
+<dd><p>&lt;<code><a href="https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html" class="external-link">tidy-select</a></code>&gt; The OD column, as a
+bare name or a string. Use <code>all_of(var)</code> for a
+name stored in a variable.</p></dd>
+
+
+<dt id="arg--by">.by<a class="anchor" aria-label="anchor" href="#arg--by"></a></dt>
+<dd><p>&lt;<code><a href="https://dplyr.tidyverse.org/reference/dplyr_tidy_select.html" class="external-link">tidy-select</a></code>&gt; Optional columns to
+group by for this call only, as an alternative to <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code>. See
+the "Wells and groups" section.</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -79,12 +87,29 @@ default threshold: supply one that suits your reader. Negative OD is
 checked on the values as read, so run this before <code><a href="blank_correct.html">blank_correct()</a></code>, which
 clips negatives to zero.</p>
     </div>
+    <div class="section level2">
+    <h2 id="wells-and-groups">Wells and groups<a class="anchor" aria-label="anchor" href="#wells-and-groups"></a></h2>
+
+
+<p>A well is identified by <code>plate_id</code> and <code>well</code> (or <code>well</code> alone if there is
+no <code>plate_id</code> column). If <code>data</code> is grouped with <code><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">dplyr::group_by()</a></code>, or
+<code>.by</code> is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when <code>data</code> stacks several
+runs or files: plate and well ids repeat between runs, so group by the
+columns that tell the runs apart (for example <code>group_by(substrate, run)</code> or
+<code>.by = c(substrate, run)</code>).</p>
+<p>As in dplyr, grouped input gives grouped output, while <code>.by</code> applies to the
+one call and returns ungrouped data. <code>.by</code> can't be used on data that is
+already grouped. The class of <code>data</code> (data frame or tibble) is kept.</p>
+<p>A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.</p>
+    </div>
 
     <div class="section level2">
     <h2 id="ref-examples">Examples<a class="anchor" aria-label="anchor" href="#ref-examples"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="va">f</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"extdata"</span>, <span class="st">"bioscreen_example.txt"</span>, package <span class="op">=</span> <span class="st">"plateReadeR"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">d</span> <span class="op">&lt;-</span> <span class="fu">flag_od_range</span><span class="op">(</span><span class="fu"><a href="read_bioscreen.html">read_bioscreen</a></span><span class="op">(</span><span class="va">f</span><span class="op">)</span>, saturation <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/unique.html" class="external-link">unique</a></span><span class="op">(</span><span class="va">d</span><span class="op">[</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"plate_id"</span>, <span class="st">"well"</span>, <span class="st">"flag_saturated"</span>, <span class="st">"flag_negative"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/distinct.html" class="external-link">distinct</a></span><span class="op">(</span><span class="va">d</span>, <span class="va">plate_id</span>, <span class="va">well</span>, <span class="va">flag_saturated</span>, <span class="va">flag_negative</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 200 × 4</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    plate_id well  flag_saturated flag_negative</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span> <span style="color: #949494; font-style: italic;">&lt;lgl&gt;</span>          <span style="color: #949494; font-style: italic;">&lt;lgl&gt;</span>        </span>
