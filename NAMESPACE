@@ -13,5 +13,7 @@ export(smooth_od)
 export(snap_hours)
 importFrom(rlang,
   "%||%",
-  .data
+  ":=",
+  .data,
+  .env
 )

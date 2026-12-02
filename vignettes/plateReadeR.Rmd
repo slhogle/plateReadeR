@@ -18,9 +18,12 @@ knitr::opts_chunk$set(
 
 plateReadeR reads output files from plate readers into a tidy table and offers a few basic quality control (QC) steps. This vignette walks through the whole workflow on a LogPhase600 plate: read, flag, blank-correct, smooth and plot. Joining the data to sample metadata is left to you.
 
-```{r setup}
+```{r setup, message = FALSE}
 library(plateReadeR)
+library(dplyr)
 ```
+
+Every function takes a data frame first and returns one, so the steps chain with the pipe. Columns are chosen with tidy selection (a bare name or a string, as in `od = od_corrected`) and the QC functions respect `group_by()` and `.by`, as in dplyr.
 
 ## Read
 
@@ -58,7 +61,19 @@ read_logphase_xlsx(xf, sheet = "procedure")[c(
 )]
 ```
 
-Wells are only identified using `plate_id` and `well`, in every reader. You will need to join these to your own metadata file to make them unique across runs.
+Every reader identifies a well by `plate_id` and `well`. These repeat between runs (every run has a `"Plate 1"` and a well `A01`), so when you stack several runs, add your own run or sample columns and group by them with `group_by()`, or name them in `.by` for a single call. The QC functions add the grouping columns to the well key, so wells from different runs are never pooled. As in dplyr, grouped input stays grouped and `.by` returns ungrouped data:
+
+```{r grouped}
+runs <- bind_rows(run1 = d, run2 = d, .id = "run")
+runs |>
+  group_by(run) |>
+  blank_correct() |>
+  smooth_od()
+
+blank_correct(runs, .by = run)
+```
+
+If a well has two reads at the same time point, the QC functions warn, because that usually means runs were stacked without grouping.
 
 ## Flag saturated and negative OD
 
@@ -66,7 +81,9 @@ Wells are only identified using `plate_id` and `well`, in every reader. You will
 
 ```{r flag-range}
 d <- flag_od_range(d, saturation = 2)
-table(unique(d[c("well", "flag_saturated", "flag_negative")])[-1])
+d |>
+  distinct(well, flag_saturated, flag_negative) |>
+  count(flag_saturated, flag_negative)
 ```
 
 ## Blank-correct
@@ -75,13 +92,18 @@ If you plate has blank wells (it should!) `blank_correct()` can subtract blank w
 
 ```{r blank}
 d <- blank_correct(d)
-d[d$well == "A09", c("hours", "od", "blank_od", "od_corrected")][1:5, ]
+d |>
+  filter(well == "A09") |>
+  select(hours, od, blank_od, od_corrected) |>
+  head(5)
 ```
 
-Alternatively, you can name the blank wells. They are matched by time  within the same plate. If multiple blanks are supplied they are averaged. (Not run here, because which wells are blanks depends on your plate layout.)
+Alternatively, you can name the blank wells, either with a logical expression on the columns or with a table of `plate_id` and `well`. Blank reads are matched by time within the same plate (and group). If a plate has several blanks they are averaged. (Not run here, because which wells are blanks depends on your plate layout.)
 
 ```{r blank-wells, eval = FALSE}
-blanks <- data.frame(plate_id = "Plate 1", well = c("A01", "B01"))
+blank_correct(d, blank = well %in% c("A01", "B01"))
+
+blanks <- tibble::tibble(plate_id = "Plate 1", well = c("A01", "B01"))
 blank_correct(d, blank = blanks)
 ```
 
@@ -91,7 +113,9 @@ blank_correct(d, blank = blanks)
 
 ```{r no-growth}
 d <- flag_no_growth(d, min_rise = 0.05)
-table(unique(d[c("well", "flag_no_growth")])$flag_no_growth)
+d |>
+  distinct(well, flag_no_growth) |>
+  count(flag_no_growth)
 ```
 
 ## Smooth
@@ -132,19 +156,9 @@ b <- b |>
   blank_correct(smooth = TRUE) |>
   flag_no_growth()
 
-unique(b[c(
-  "plate_id",
-  "well",
-  "flag_saturated",
-  "flag_negative",
-  "flag_no_growth"
-)]) |>
-  subset(select = -well) |>
-  aggregate(
-    cbind(flag_saturated, flag_negative, flag_no_growth) ~ plate_id,
-    data = _,
-    FUN = sum
-  )
+b |>
+  distinct(plate_id, well, pick(starts_with("flag_"))) |>
+  summarise(across(starts_with("flag_"), sum), .by = plate_id)
 ```
 
 Wells on a Bioscreen plate are laid out as a square grid of numbers rather than lettered rows, so `plot_plate()` draws them as a 10 by 10 grid.

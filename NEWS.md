@@ -18,6 +18,18 @@
 * `blank_correct()` subtracts a blank, either named blank wells (time-matched, same plate, averaged if several) or the mean of each well's first reads, and clips at zero. It can also add a smoothed copy with `smooth = TRUE`.
 * `smooth_od()` applies a centered rolling mean (5 points by default). Smoothing is off by default.
 * `flag_no_growth()` flags wells whose blank-corrected OD never rises.
+* The QC functions (`flag_od_range()`, `blank_correct()`, `smooth_od()`, `flag_no_growth()`) respect `dplyr::group_by()`: grouping columns are added to the `plate_id` + `well` key and the result stays grouped. Runs that reuse plate and well ids can be stacked and grouped by run without being pooled. With named blank wells, the blank comes from the same plate in the same group; `blank` may include grouping columns to give different blanks per group.
+* The QC functions warn when a well has more than one read at the same time point (usually runs stacked without grouping).
+
+## Tidyverse interface
+
+* Column arguments use tidy selection: `od` in the QC functions and `plot_plate()` takes a bare name or a string (`od = od_corrected`), and `plot_plate(flags = )` takes a selection such as `starts_with("flag_")`.
+* The QC functions take `.by` for per-call grouping, as in dplyr 1.1. As in dplyr, grouped input stays grouped, `.by` returns ungrouped data, and the two can't be combined. The class of the input (data frame or tibble) is kept.
+* `blank_correct(blank = )` also takes a logical expression on the columns, such as `well %in% c("A01", "B01")`.
+* `plot_plate()` draws one line per well within each group, so grouped runs that share plate and well ids are not joined.
+* Errors and warnings use cli and report the user's call.
+* Rows with a missing `plate_id` (the Bioscreen `Blank` column with `keep_blank = TRUE`) now form their own well in the QC functions; before, they were dropped from the per-well calculation and got `FALSE` or `0`.
+* Internals use dplyr, tidyr, purrr and stringr; these, cli, tidyselect and vctrs are now imported. The package needs R 4.1 or later.
 
 ## Plotting
 

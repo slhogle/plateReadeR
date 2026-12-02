@@ -36,40 +36,33 @@ read_logphase_txt <- function(
   thin_hours = NULL,
   encoding = "latin1"
 ) {
-  if (!file.exists(path)) {
-    rlang::abort(paste0("File not found: ", path))
-  }
+  check_file(path)
   lines <- readr::read_lines(
     path,
     locale = readr::locale(encoding = encoding),
     skip_empty_rows = TRUE
   )
-  header_idx <- grep("^Time\\t", lines)[1]
+  header_idx <- stringr::str_which(lines, "^Time\\t")[1]
   if (is.na(header_idx)) {
-    rlang::abort("Could not find a header line starting with 'Time'.")
+    cli::cli_abort("Could not find a header line starting with {.val Time}.")
   }
-  df <- readr::read_tsv(
+  plate_id <- logphase_txt_plate_id(lines[seq_len(header_idx - 1)], path)
+  readr::read_tsv(
     I(lines[header_idx:length(lines)]),
     col_types = readr::cols(.default = readr::col_character()),
     progress = FALSE
-  )
-  out <- tidy_plate_wide(
-    df,
-    interval_hours = interval_hours,
-    thin_hours = thin_hours
-  )
-  out$plate_id <- logphase_txt_plate_id(lines[seq_len(header_idx - 1)], path)
-  out
+  ) |>
+    tidy_plate_wide(interval_hours = interval_hours, thin_hours = thin_hours) |>
+    dplyr::mutate(plate_id = .env$plate_id)
 }
 
 # Plate id from the "Plate Number:" header line, else the file name
 logphase_txt_plate_id <- function(header_lines, path) {
-  m <- regmatches(
-    header_lines,
-    regexpr("(?<=Plate Number:)\\s*[0-9]+", header_lines, perl = TRUE)
+  m <- stats::na.omit(
+    stringr::str_extract(header_lines, "(?<=Plate Number:)\\s*[0-9]+")
   )
   if (length(m) > 0) {
-    paste("Plate", trimws(m[1]))
+    stringr::str_c("Plate ", stringr::str_trim(m[1]))
   } else {
     tools::file_path_sans_ext(basename(path))
   }
@@ -128,27 +121,31 @@ read_logphase_xlsx <- function(
   thin_hours = NULL
 ) {
   sheet <- rlang::arg_match(sheet)
-  if (!file.exists(path)) {
-    rlang::abort(paste0("File not found: ", path))
-  }
+  check_file(path)
   kind <- c(raw = "Raw Data", results = "Results", procedure = "Procedure")
-  sheets <- plate_sheets(path, kind[[sheet]])
-
-  pieces <- lapply(seq_len(nrow(sheets)), function(i) {
-    name <- sheets$sheet[i]
-    plate_id <- sheets$plate_id[i]
-    switch(
-      sheet,
-      raw = read_raw_sheet(path, name, plate_id, interval_hours, thin_hours),
-      results = logphase_results_sheet(path, name, plate_id),
-      procedure = logphase_procedure_sheet(path, name, plate_id)
-    )
-  })
-  do.call(rbind, pieces)
+  call <- rlang::current_env()
+  read_one <- switch(
+    sheet,
+    raw = \(name, plate_id) {
+      read_raw_sheet(path, name, plate_id, interval_hours, thin_hours, call)
+    },
+    results = \(name, plate_id) {
+      logphase_results_sheet(path, name, plate_id, call)
+    },
+    procedure = \(name, plate_id) {
+      logphase_procedure_sheet(path, name, plate_id, call)
+    }
+  )
+  read_plate_sheets(path, kind[[sheet]], read_one)
 }
 
 # One LogPhase600 Results sheet: one row per well
-logphase_results_sheet <- function(path, sheet, plate_id) {
+logphase_results_sheet <- function(
+  path,
+  sheet,
+  plate_id,
+  call = rlang::caller_env()
+) {
   df <- readxl::read_xlsx(
     path,
     sheet = sheet,
@@ -156,15 +153,14 @@ logphase_results_sheet <- function(path, sheet, plate_id) {
     .name_repair = "minimal"
   )
   needed <- c("Well", "Lagtime", "Max Rate (OD/min)", "Stationary Phase")
-  if (!all(needed %in% names(df))) {
-    rlang::abort(
-      paste0(
-        "Sheet '",
-        sheet,
-        "' is missing columns: ",
-        paste(setdiff(needed, names(df)), collapse = ", "),
-        ". Synergy H1 exports are read with `read_synergy_xlsx()`."
-      )
+  absent <- setdiff(needed, names(df))
+  if (length(absent) > 0) {
+    cli::cli_abort(
+      c(
+        "Sheet {.val {sheet}} is missing columns {.field {absent}}.",
+        i = "Synergy H1 exports are read with {.fn read_synergy_xlsx}."
+      ),
+      call = call
     )
   }
   num <- function(x) suppressWarnings(as.numeric(x))
@@ -179,20 +175,27 @@ logphase_results_sheet <- function(path, sheet, plate_id) {
 
 # One LogPhase600 Procedure sheet: a single row. The sheet holds a "Plate
 # Comment:" label in column 1 and the procedure summary text in column 2.
-logphase_procedure_sheet <- function(path, sheet, plate_id) {
+logphase_procedure_sheet <- function(
+  path,
+  sheet,
+  plate_id,
+  call = rlang::caller_env()
+) {
   cells <- read_cells(path, sheet)
   all_text <- unlist(cells, use.names = FALSE)
-  all_text <- all_text[!is.na(all_text)]
-  summary <- all_text[grepl("^\\s*Procedure Summary", all_text)][1]
+  summary <- stringr::str_subset(all_text, "^\\s*Procedure Summary")[1]
   if (is.na(summary)) {
-    rlang::abort(
-      paste0("No 'Procedure Summary' text found on sheet '", sheet, "'.")
+    cli::cli_abort(
+      "No {.val Procedure Summary} text found on sheet {.val {sheet}}.",
+      call = call
     )
   }
-  comment <- trimws(sub("^\\s*Plate Comment:?", "", cells[[1]]))
+  comment <- cells[[1]] |>
+    stringr::str_remove("^\\s*Plate Comment:?") |>
+    stringr::str_trim()
   comment <- comment[!is.na(comment) & nzchar(comment)]
   comment <- if (length(comment)) {
-    paste(comment, collapse = "\n")
+    stringr::str_flatten(comment, "\n")
   } else {
     NA_character_
   }
@@ -209,47 +212,41 @@ logphase_procedure_sheet <- function(path, sheet, plate_id) {
 # Parse the procedure summary text. Fields are separated by runs of two or
 # more spaces and look like "Key: value".
 parse_logphase_procedure <- function(x) {
-  parts <- trimws(strsplit(sub("^\\s*Procedure Summary", "", x), "\\s{2,}")[[
-    1
-  ]])
-  parts <- parts[grepl(":", parts, fixed = TRUE)]
-  key <- trimws(sub("^([^:]*):.*$", "\\1", parts))
-  value <- trimws(sub("^[^:]*:", "", parts))
+  parts <- x |>
+    stringr::str_remove("^\\s*Procedure Summary") |>
+    stringr::str_split_1("\\s{2,}") |>
+    stringr::str_trim() |>
+    stringr::str_subset(stringr::fixed(":"))
+  key <- stringr::str_trim(stringr::str_extract(parts, "^[^:]*"))
+  value <- stringr::str_trim(stringr::str_remove(parts, "^[^:]*:"))
   get <- function(k) {
     v <- value[key == k]
     if (length(v) > 0) v[[1]] else NA_character_
   }
-  on_off <- function(v) if (is.na(v)) NA else tolower(v) == "on"
+  on_off <- function(v) if (is.na(v)) NA else stringr::str_to_lower(v) == "on"
   num <- function(v) readr::parse_number(v)
 
-  kinetics <- value[grepl("Kinetics$", key)][1]
+  kinetics <- value[stringr::str_detect(key, "Kinetics$")][1]
   duration <- function(label) {
-    m <- regmatches(
+    m <- stringr::str_match(
       kinetics,
-      regexec(
-        paste0(label, "\\s+([0-9:]+)\\s*\\(([A-Z:]+)\\)"),
-        kinetics
-      )
-    )[[1]]
-    if (length(m) == 3) duration_to_hours(m[2], m[3]) else NA_real_
+      stringr::str_c(label, "\\s+([0-9:]+)\\s*\\(([A-Z:]+)\\)")
+    )
+    if (!is.na(m[1, 1])) duration_to_hours(m[1, 2], m[1, 3]) else NA_real_
   }
-  max_reads <- regmatches(kinetics, regexec("([0-9]+)\\s*Reads", kinetics))[[1]]
+  max_reads <- stringr::str_match(kinetics, "([0-9]+)\\s*Reads")[1, 2]
 
   tibble::tibble(
     plate_type = get("Plate Type"),
     runtime_hours = duration("Runtime"),
     interval_hours = duration("Interval"),
-    max_reads = if (length(max_reads) == 2) {
-      as.integer(max_reads[2])
-    } else {
-      NA_integer_
-    },
+    max_reads = as.integer(max_reads),
     wavelength_nm = num(get("Read")),
     incubator = on_off(get("Incubator")),
     temperature_setpoint_c = num(get("Temperature setpoint")),
     temperature_gradient = on_off(get("Temperature gradient")),
     shaking = on_off(get("Shaking")),
     shaking_rpm = num(get("Shaking frequency")),
-    summary = trimws(x)
+    summary = stringr::str_trim(x)
   )
 }

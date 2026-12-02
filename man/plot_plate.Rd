@@ -20,11 +20,15 @@ plot_plate(
 \item{plate}{\code{plate_id} of the plate to draw. Can be omitted if \code{data} holds
 a single plate or has no \code{plate_id} column.}
 
-\item{od}{Name of the OD column to plot. Defaults to \code{"od_corrected"} if
-present, otherwise \code{"od"}.}
+\item{od}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> The OD column to
+plot, as a bare name or a string. Use \code{all_of(var)} for a
+name stored in a variable. Defaults to \code{od_corrected} if present,
+otherwise \code{od}.}
 
-\item{flags}{Names of logical flag columns to colour by. Defaults to all of
-\code{flag_saturated}, \code{flag_negative} and \code{flag_no_growth} found in \code{data}.}
+\item{flags}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> Logical flag
+columns to colour by, for example \code{starts_with("flag_")}. Defaults to
+all of \code{flag_saturated}, \code{flag_negative} and \code{flag_no_growth} found in
+\code{data}.}
 
 \item{smooth}{If \code{TRUE}, overlay the smoothed curve (solid) on the raw
 curve (dashed, faded). Uses the \verb{<od>_rollmean} column if present,
@@ -47,9 +51,17 @@ built from whichever of the flag columns added by \code{\link[=flag_od_range]{fl
 \code{\link[=flag_no_growth]{flag_no_growth()}} are present in \code{data}. Wells with no flags are \code{"ok"};
 wells with several flags show them joined with \code{+}.
 }
+\details{
+If \code{data} is grouped with \code{\link[dplyr:group_by]{dplyr::group_by()}} (for example by run), each
+well is drawn as one line per group, so runs that share plate and well ids
+are not joined into one line.
+}
 \examples{
 f <- system.file("extdata", "logphase600_example.txt", package = "plateReadeR")
 d <- read_logphase_txt(f)
-d <- flag_no_growth(blank_correct(flag_od_range(d, saturation = 2)))
-plot_plate(d)
+d |>
+  flag_od_range(saturation = 2) |>
+  blank_correct() |>
+  flag_no_growth() |>
+  plot_plate(smooth = TRUE)
 }

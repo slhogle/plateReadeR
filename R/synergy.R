@@ -50,48 +50,50 @@ read_synergy_xlsx <- function(
   thin_hours = NULL
 ) {
   sheet <- rlang::arg_match(sheet)
-  if (!file.exists(path)) {
-    rlang::abort(paste0("File not found: ", path))
-  }
+  check_file(path)
   kind <- c(raw = "Raw Data", results = "Results", setup = "Setup")
-  sheets <- tryCatch(
-    plate_sheets(path, kind[[sheet]]),
-    error = function(e) {
-      rlang::abort(
-        paste0(
-          conditionMessage(e),
-          " Single time point exports are read with `read_synergy_endpoint()`."
-        )
-      )
-    }
+  call <- rlang::current_env()
+  read_one <- switch(
+    sheet,
+    raw = \(name, plate_id) {
+      read_raw_sheet(path, name, plate_id, interval_hours, thin_hours, call)
+    },
+    results = \(name, plate_id) {
+      synergy_results_sheet(path, name, plate_id, call)
+    },
+    setup = \(name, plate_id) synergy_setup_sheet(path, name, plate_id)
   )
-
-  pieces <- lapply(seq_len(nrow(sheets)), function(i) {
-    name <- sheets$sheet[i]
-    plate_id <- sheets$plate_id[i]
-    switch(
-      sheet,
-      raw = read_raw_sheet(path, name, plate_id, interval_hours, thin_hours),
-      results = synergy_results_sheet(path, name, plate_id),
-      setup = synergy_setup_sheet(path, name, plate_id)
+  read_plate_sheets(
+    path,
+    kind[[sheet]],
+    read_one,
+    hint = c(
+      i = "Single time point exports are read with {.fn read_synergy_endpoint}."
     )
-  })
-  do.call(rbind, pieces)
+  )
 }
 
 # One Synergy Results sheet. Wells run across the columns and each statistic
 # is a row.
-synergy_results_sheet <- function(path, sheet, plate_id) {
+synergy_results_sheet <- function(
+  path,
+  sheet,
+  plate_id,
+  call = rlang::caller_env()
+) {
   cells <- read_cells(path, sheet)
   well_row <- which(cells[[1]] == "Well")[1]
   if (is.na(well_row)) {
-    rlang::abort(paste0("No 'Well' row found on sheet '", sheet, "'."))
+    cli::cli_abort(
+      "No {.val Well} row found on sheet {.val {sheet}}.",
+      call = call
+    )
   }
   wells <- unlist(cells[well_row, -1], use.names = FALSE)
   ok <- !is.na(wells)
 
   metric <- function(pattern, convert) {
-    i <- which(grepl(pattern, cells[[1]]))[1]
+    i <- stringr::str_which(cells[[1]], pattern)[1]
     if (is.na(i)) {
       return(rep(NA_real_, sum(ok)))
     }
@@ -113,14 +115,13 @@ synergy_results_sheet <- function(path, sheet, plate_id) {
 # stored as dates, so the export holds them as text like "-3:13:23".
 day_fraction_to_hours <- function(x) {
   out <- suppressWarnings(as.numeric(x)) * 24
-  clock <- grepl("^-?[0-9]+:[0-9]{2}:[0-9]{2}$", x)
-  parts <- strsplit(sub("^-", "", x[clock]), ":", fixed = TRUE)
-  out[clock] <- vapply(
-    parts,
-    function(p) sum(as.numeric(p) / c(1, 60, 3600)),
-    numeric(1)
-  ) *
-    ifelse(startsWith(x[clock], "-"), -1, 1)
+  clock <- stringr::str_detect(x, "^-?[0-9]+:[0-9]{2}:[0-9]{2}$") %in% TRUE
+  hms <- stringr::str_match(x[clock], "^(-?)([0-9]+):([0-9]{2}):([0-9]{2})$")
+  sign <- dplyr::if_else(hms[, 2] == "-", -1, 1)
+  out[clock] <- sign *
+    (as.numeric(hms[, 3]) +
+      as.numeric(hms[, 4]) / 60 +
+      as.numeric(hms[, 5]) / 3600)
   out
 }
 
@@ -139,8 +140,8 @@ synergy_setup_sheet <- function(path, sheet, plate_id) {
   # Carry each key down over its continuation lines. Blank lines are dropped
   # first, so they do not inherit a key.
   keep <- !(is.na(key) & is.na(value)) & !(key %in% "Procedure Summary")
-  last_key <- cummax(ifelse(is.na(key), 0L, seq_along(key)))
-  key <- ifelse(last_key == 0L, NA_character_, key[pmax(last_key, 1L)])
+  last_key <- cummax(dplyr::if_else(is.na(key), 0L, seq_along(key)))
+  key <- dplyr::if_else(last_key == 0L, NA_character_, key[pmax(last_key, 1L)])
   tibble::tibble(
     plate_id = plate_id,
     key = key[keep],
@@ -171,29 +172,32 @@ synergy_setup_sheet <- function(path, sheet, plate_id) {
 #' f <- system.file("extdata", "synergy_endpoint_example.xlsx", package = "plateReadeR")
 #' read_synergy_endpoint(f)
 read_synergy_endpoint <- function(path) {
-  if (!file.exists(path)) {
-    rlang::abort(paste0("File not found: ", path))
-  }
-  pieces <- lapply(readxl::excel_sheets(path), function(sheet) {
+  check_file(path)
+  call <- rlang::current_env()
+  read_one <- function(sheet) {
     cells <- read_cells(path, sheet)
-    plate_id <- if (grepl("^Plate\\s*[0-9]+", sheet)) {
-      trimws(sub("\\s*[-\u2013].*$", "", sheet))
+    plate_id <- if (stringr::str_detect(sheet, "^Plate\\s*[0-9]+")) {
+      sheet_plate_id(sheet)
     } else {
       tools::file_path_sans_ext(basename(path))
     }
     out <- if (ncol(cells) >= 2 && any(cells[[2]] == "Well", na.rm = TRUE)) {
       synergy_endpoint_report(cells)
-    } else if (any(grepl("^[A-Ha-h]$", cells[[1]]))) {
+    } else if (
+      any(stringr::str_detect(cells[[1]], "^[A-Ha-h]$"), na.rm = TRUE)
+    ) {
       synergy_endpoint_grid(cells)
     } else {
-      rlang::abort(
-        paste0("Sheet '", sheet, "' is not a recognised endpoint layout.")
+      cli::cli_abort(
+        "Sheet {.val {sheet}} is not a recognised endpoint layout.",
+        call = call
       )
     }
-    out$plate_id <- plate_id
-    out[c("plate_id", "well", "od", "wavelength_nm")]
-  })
-  do.call(rbind, pieces)
+    out |>
+      dplyr::mutate(plate_id = .env$plate_id) |>
+      dplyr::select("plate_id", "well", "od", "wavelength_nm")
+  }
+  map_rbind(list(readxl::excel_sheets(path)), read_one)
 }
 
 # Report layout: a "Well" label in column 2 with well ids to its right, then
@@ -209,14 +213,14 @@ synergy_endpoint_report <- function(cells) {
   n_reads <- if (anyNA(below)) which(is.na(below))[1] - 1 else length(below)
   rows <- well_row + seq_len(n_reads)
 
-  pieces <- lapply(rows, function(i) {
+  purrr::map(rows, \(i) {
     tibble::tibble(
       well = pad_well_id(wells),
       od = suppressWarnings(as.numeric(unlist(cells[i, well_cols]))),
       wavelength_nm = suppressWarnings(readr::parse_number(cells[[2]][i]))
     )
-  })
-  do.call(rbind, pieces)
+  }) |>
+    purrr::list_rbind()
 }
 
 # Grid layout: column numbers in row 1, row letters in column 1. An optional
@@ -224,12 +228,12 @@ synergy_endpoint_report <- function(cells) {
 synergy_endpoint_grid <- function(cells) {
   header <- unlist(cells[1, ], use.names = FALSE)
   col_idx <- which(!is.na(header) & seq_along(header) > 1)
-  row_idx <- which(grepl("^[A-Ha-h]$", cells[[1]]))
+  row_idx <- stringr::str_which(cells[[1]], "^[A-Ha-h]$")
   extra <- setdiff(seq_len(ncol(cells))[-1], col_idx)
 
   tibble::tibble(
-    well = pad_well_id(paste0(
-      rep(toupper(cells[[1]][row_idx]), times = length(col_idx)),
+    well = pad_well_id(stringr::str_c(
+      rep(stringr::str_to_upper(cells[[1]][row_idx]), times = length(col_idx)),
       rep(as.integer(header[col_idx]), each = length(row_idx))
     )),
     od = suppressWarnings(as.numeric(unlist(cells[row_idx, col_idx]))),

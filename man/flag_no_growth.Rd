@@ -4,7 +4,13 @@
 \alias{flag_no_growth}
 \title{Flag wells whose blank-corrected signal never rises}
 \usage{
-flag_no_growth(data, min_rise = 0.05, n_reads = 5, od = "od_corrected")
+flag_no_growth(
+  data,
+  min_rise = 0.05,
+  n_reads = 5,
+  od = "od_corrected",
+  .by = NULL
+)
 }
 \arguments{
 \item{data}{Data frame with blank-corrected OD, from \code{\link[=blank_correct]{blank_correct()}}.}
@@ -14,7 +20,13 @@ well to count as growing.}
 
 \item{n_reads}{Number of initial reads averaged to get the starting level.}
 
-\item{od}{Name of the blank-corrected OD column.}
+\item{od}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> The blank-corrected
+OD column, as a bare name or a string. Use \code{all_of(var)} for a
+name stored in a variable.}
+
+\item{.by}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> Optional columns to
+group by for this call only, as an alternative to \code{\link[dplyr:group_by]{dplyr::group_by()}}. See
+the "Wells and groups" section.}
 }
 \value{
 \code{data} with added well-level logical column \code{flag_no_growth}. It is
@@ -28,8 +40,28 @@ inoculum) are flagged. The threshold is a judgement call that depends on
 your instrument noise and culture density, so check it against known growing
 and non-growing wells.
 }
+\section{Wells and groups}{
+
+A well is identified by \code{plate_id} and \code{well} (or \code{well} alone if there is
+no \code{plate_id} column). If \code{data} is grouped with \code{\link[dplyr:group_by]{dplyr::group_by()}}, or
+\code{.by} is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when \code{data} stacks several
+runs or files: plate and well ids repeat between runs, so group by the
+columns that tell the runs apart (for example \code{group_by(substrate, run)} or
+\code{.by = c(substrate, run)}).
+
+As in dplyr, grouped input gives grouped output, while \code{.by} applies to the
+one call and returns ungrouped data. \code{.by} can't be used on data that is
+already grouped. The class of \code{data} (data frame or tibble) is kept.
+
+A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.
+}
+
 \examples{
 f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
-d <- flag_no_growth(blank_correct(read_bioscreen(f)))
-unique(d[c("plate_id", "well", "flag_no_growth")])
+d <- read_bioscreen(f) |>
+  blank_correct() |>
+  flag_no_growth()
+dplyr::distinct(d, plate_id, well, flag_no_growth)
 }

@@ -54,7 +54,7 @@ test_that("read_synergy_xlsx setup is a key/value table", {
   expect_true("Set Temperature" %in% s$key)
   # The plate layout block is not included
   expect_false(any(s$key == "Plate Layout", na.rm = TRUE))
-  expect_false(any(is.na(s$key)))
+  expect_false(anyNA(s$key))
   # Continuation lines keep their key
   expect_equal(
     s$value[s$key == "Shake"],
@@ -92,4 +92,13 @@ test_that("read_synergy_endpoint reads the report layout", {
   expect_equal(d$od[d$well %in% c("A01", "A02", "A03")], c(0.248, 0.253, 0.413))
   expect_equal(d$od[d$well == "H12"], 0.196)
   expect_error(read_synergy_endpoint("nope.xlsx"), "File not found")
+})
+
+test_that("the endpoint hint survives sheet names with braces", {
+  f <- system.file(
+    "extdata",
+    "synergy_endpoint_example.xlsx",
+    package = "plateReadeR"
+  )
+  expect_error(read_synergy_xlsx(f), "read_synergy_endpoint")
 })

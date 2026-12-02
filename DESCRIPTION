@@ -8,6 +8,8 @@ Description: Read text and Excel output files from different microplate
     control checks.
 License: GPL (>= 3)
 Encoding: UTF-8
+Depends: 
+    R (>= 4.1.0)
 Roxygen: list(markdown = TRUE)
 Suggests: 
     hms,
@@ -16,16 +18,23 @@ Suggests:
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
 Imports: 
+    cli,
+    dplyr (>= 1.1.0),
     ggplot2,
     lubridate,
+    purrr (>= 1.0.0),
     readr,
     readxl,
-    rlang,
+    rlang (>= 1.1.0),
     slider,
     stats,
+    stringr (>= 1.5.0),
     tibble,
+    tidyr (>= 1.3.0),
+    tidyselect (>= 1.2.0),
     tools,
-    utils
-Config/roxygen2/version: 8.1.1
+    utils,
+    vctrs
+Config/roxygen2/version: 8.1.2
 URL: https://slhogle.github.io/plateReadeR/
 VignetteBuilder: knitr

@@ -53,7 +53,7 @@ test_that("plot_plate handles plate selection and missing columns", {
   d <- plate_data()
   expect_error(plot_plate(d), "several plates")
   expect_error(plot_plate(d, plate = "Plate 9"), "not found")
-  expect_error(plot_plate(d, plate = "Plate 1", od = "nope"), "not found")
+  expect_error(plot_plate(d, plate = "Plate 1", od = "nope"), "doesn't exist")
   one <- d[d$plate_id == "Plate 1", ]
   expect_no_error(plot_plate(one))
   expect_equal(
@@ -88,4 +88,45 @@ test_that("plot_plate overlays the smoothed curve when asked", {
     plot_plate(ds, plate = "Plate 1", smooth = TRUE)$data$.od_smooth,
     ds[ds$plate_id == "Plate 1", ]$od_corrected_rollmean
   )
+})
+
+test_that("plot_plate takes tidyselect od and flags", {
+  d <- plate_data()
+  one <- d[d$plate_id == "Plate 1", ]
+  expect_equal(plot_plate(one, od = od)$labels$y, "od")
+  expect_equal(plot_plate(one, od = "od")$labels$y, "od")
+  p <- plot_plate(one, flags = flag_saturated)
+  expect_true(all(p$data$qc_status %in% c("ok", "saturated")))
+  p <- plot_plate(one, flags = tidyselect::starts_with("flag_"))
+  expect_equal(
+    sort(unique(p$data$qc_status)),
+    sort(unique(plot_plate(one)$data$qc_status))
+  )
+  expect_error(plot_plate(one, flags = od), "logical")
+})
+
+test_that("plot_plate draws one line per well within each group", {
+  d <- plate_data()
+  one <- d[d$plate_id == "Plate 1", ]
+  two <- rbind(transform(one, run = "a"), transform(one, run = "b"))
+  p <- plot_plate(dplyr::group_by(two, run))
+  b <- ggplot2::ggplot_build(p)
+  n_lines <- length(unique(b$data[[1]]$group))
+  expect_equal(n_lines, 2 * length(unique(one$well)))
+})
+
+test_that("plot_plate is not confused by columns named like its arguments", {
+  d <- plate_data()
+  one <- d[d$plate_id == "Plate 1", ]
+  one$data <- 1
+  one$smooth <- TRUE
+  one$flags <- "x"
+  expect_no_error(ggplot2::ggplot_build(plot_plate(one)))
+})
+
+test_that("plot_plate falls back to facet_wrap when a well is NA", {
+  d <- plate_data()
+  one <- d[d$plate_id == "Plate 1", ]
+  one$well[1] <- NA
+  expect_s3_class(plot_plate(one)$facet, "FacetWrap")
 })

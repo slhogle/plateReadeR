@@ -5,5 +5,5 @@
 ## usethis namespace: end
 NULL
 
-#' @importFrom rlang %||% .data
+#' @importFrom rlang %||% .data .env :=
 NULL

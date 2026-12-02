@@ -11,10 +11,14 @@
 #' @param data Tidy data frame from a reader, optionally with QC columns.
 #' @param plate `plate_id` of the plate to draw. Can be omitted if `data` holds
 #'   a single plate or has no `plate_id` column.
-#' @param od Name of the OD column to plot. Defaults to `"od_corrected"` if
-#'   present, otherwise `"od"`.
-#' @param flags Names of logical flag columns to colour by. Defaults to all of
-#'   `flag_saturated`, `flag_negative` and `flag_no_growth` found in `data`.
+#' @param od <[`tidy-select`][dplyr::dplyr_tidy_select]> The OD column to
+#'   plot, as a bare name or a string. Use `all_of(var)` for a
+#'   name stored in a variable. Defaults to `od_corrected` if present,
+#'   otherwise `od`.
+#' @param flags <[`tidy-select`][dplyr::dplyr_tidy_select]> Logical flag
+#'   columns to colour by, for example `starts_with("flag_")`. Defaults to
+#'   all of `flag_saturated`, `flag_negative` and `flag_no_growth` found in
+#'   `data`.
 #' @param smooth If `TRUE`, overlay the smoothed curve (solid) on the raw
 #'   curve (dashed, faded). Uses the `<od>_rollmean` column if present,
 #'   otherwise computes it with [smooth_od()].
@@ -22,13 +26,21 @@
 #' @param scales Panel scales, passed to [ggplot2::facet_wrap()] or
 #'   [ggplot2::facet_grid()]: `"fixed"` (default) or `"free_y"`.
 #'
+#' @details
+#' If `data` is grouped with [dplyr::group_by()] (for example by run), each
+#' well is drawn as one line per group, so runs that share plate and well ids
+#' are not joined into one line.
+#'
 #' @return A ggplot object.
 #' @export
 #' @examples
 #' f <- system.file("extdata", "logphase600_example.txt", package = "plateReadeR")
 #' d <- read_logphase_txt(f)
-#' d <- flag_no_growth(blank_correct(flag_od_range(d, saturation = 2)))
-#' plot_plate(d)
+#' d |>
+#'   flag_od_range(saturation = 2) |>
+#'   blank_correct() |>
+#'   flag_no_growth() |>
+#'   plot_plate(smooth = TRUE)
 plot_plate <- function(
   data,
   plate = NULL,
@@ -38,52 +50,60 @@ plot_plate <- function(
   window = 5,
   scales = "fixed"
 ) {
-  if (!all(c("hours", "well") %in% names(data))) {
-    rlang::abort("`data` must have `hours` and `well` columns.")
-  }
-  od <- od %||% if ("od_corrected" %in% names(data)) "od_corrected" else "od"
-  if (!od %in% names(data)) {
-    rlang::abort(paste0("Column `", od, "` not found."))
-  }
+  check_data_frame(data)
+  check_columns(data, c("hours", "well"))
+  od <- select_one(rlang::enquo(od), data, default = default_od(data))
+  flags <- select_flags(rlang::enquo(flags), data)
+  groups <- dplyr::group_vars(data)
+  data <- dplyr::ungroup(data)
 
   if ("plate_id" %in% names(data)) {
     plates <- unique(stats::na.omit(data$plate_id))
     if (is.null(plate)) {
       if (length(plates) != 1) {
-        rlang::abort(paste0(
-          "`data` has several plates; choose one with `plate`: ",
-          paste(plates, collapse = ", ")
+        cli::cli_abort(c(
+          "{.arg data} has several plates; choose one with {.arg plate}.",
+          i = "Plates: {.val {plates}}."
         ))
       }
       plate <- plates
     }
     if (!plate %in% plates) {
-      rlang::abort(paste0(
-        "Plate '",
-        plate,
-        "' not found. Available: ",
-        paste(plates, collapse = ", ")
+      cli::cli_abort(c(
+        "Plate {.val {plate}} not found.",
+        i = "Available: {.val {plates}}."
       ))
     }
-    data <- data[!is.na(data$plate_id) & data$plate_id == plate, ]
+    data <- dplyr::filter(data, .data$plate_id == .env$plate)
   } else {
     plate <- plate %||% "plate"
   }
 
-  flags <- flags %||%
-    intersect(
-      c("flag_saturated", "flag_negative", "flag_no_growth"),
-      names(data)
+  smooth_col <- stringr::str_c(od, "_rollmean")
+  if (smooth && !smooth_col %in% names(data)) {
+    data <- smooth_od(
+      data,
+      od = dplyr::all_of(od),
+      window = window,
+      .by = dplyr::all_of(groups)
     )
+  }
+  # Built outside a data mask, so columns named like local variables (such as
+  # `data` or `smooth`) can't get in the way
   data$qc_status <- qc_status(data, flags)
   data$.od <- data[[od]]
-
-  smooth_col <- paste0(od, "_rollmean")
   if (smooth) {
-    if (!smooth_col %in% names(data)) {
-      data <- smooth_od(data, od = od, window = window)
-    }
     data$.od_smooth <- data[[smooth_col]]
+  }
+  data$.line <- format_keys(data[c(groups, "well")])
+
+  is_grid <- all(stringr::str_detect(data$well, "^[A-Ha-h][0-9]+$") %in% TRUE)
+  if (is_grid) {
+    data <- dplyr::mutate(
+      data,
+      .row = stringr::str_to_upper(stringr::str_sub(.data$well, 1, 1)),
+      .col = as.integer(stringr::str_sub(.data$well, 2))
+    )
   }
 
   p <- ggplot2::ggplot(
@@ -92,7 +112,7 @@ plot_plate <- function(
       x = .data$hours,
       y = .data$.od,
       colour = .data$qc_status,
-      group = .data$well
+      group = .data$.line
     )
   )
   p <- if (smooth) {
@@ -118,13 +138,15 @@ plot_plate <- function(
       panel.spacing = ggplot2::unit(0.1, "lines")
     )
 
-  if (all(grepl("^[A-Ha-h][0-9]+$", data$well))) {
-    data$.row <- toupper(substr(data$well, 1, 1))
-    data$.col <- as.integer(substr(data$well, 2, nchar(data$well)))
-    p$data <- data
-    p + ggplot2::facet_grid(.row ~ .col, scales = scales)
+  if (is_grid) {
+    p +
+      ggplot2::facet_grid(
+        ggplot2::vars(.data$.row),
+        ggplot2::vars(.data$.col),
+        scales = scales
+      )
   } else {
-    n <- length(unique(data$well))
+    n <- dplyr::n_distinct(data$well)
     p +
       ggplot2::facet_wrap(
         ggplot2::vars(.data$well),
@@ -134,27 +156,50 @@ plot_plate <- function(
   }
 }
 
+# Flag columns to colour by: the `flags` selection, or the package's flag
+# columns that are present. Each must be logical.
+select_flags <- function(quo, data, call = rlang::caller_env()) {
+  if (rlang::quo_is_null(quo)) {
+    return(intersect(
+      c("flag_saturated", "flag_negative", "flag_no_growth"),
+      names(data)
+    ))
+  }
+  flags <- names(tidyselect::eval_select(
+    quo,
+    data,
+    allow_rename = FALSE,
+    error_call = call
+  ))
+  not_logical <- flags[!purrr::map_lgl(data[flags], is.logical)]
+  if (length(not_logical) > 0) {
+    cli::cli_abort(
+      "{.arg flags} must select logical columns; {.field {not_logical}}
+       {?is/are} not logical.",
+      call = call
+    )
+  }
+  flags
+}
+
 # One label per row: "ok" or the flags that apply to that row's well joined
 # with "+" (e.g. "saturated+no_growth")
 qc_status <- function(data, flags) {
   if (length(flags) == 0) {
     return(rep("ok", nrow(data)))
   }
-  missing <- setdiff(flags, names(data))
-  if (length(missing) > 0) {
-    rlang::abort(paste0(
-      "Flag column(s) not found: ",
-      paste(missing, collapse = ", ")
-    ))
-  }
-  labels <- sub("^flag_", "", flags)
-  status <- vapply(
-    seq_len(nrow(data)),
-    function(i) {
-      hit <- vapply(flags, function(f) isTRUE(data[[f]][i]), logical(1))
-      if (any(hit)) paste(labels[hit], collapse = "+") else "ok"
-    },
-    character(1)
+  labels <- stringr::str_remove(flags, "^flag_")
+  hits <- purrr::map2(
+    data[flags],
+    labels,
+    \(flag, label) dplyr::if_else(flag %in% TRUE, label, NA_character_)
   )
-  status
+  status <- tidyr::unite(
+    tibble::as_tibble(hits),
+    "status",
+    dplyr::everything(),
+    sep = "+",
+    na.rm = TRUE
+  )$status
+  dplyr::if_else(status == "", "ok", status)
 }

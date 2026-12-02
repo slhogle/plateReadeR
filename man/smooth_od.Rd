@@ -4,16 +4,22 @@
 \alias{smooth_od}
 \title{Smooth growth curves with a centered rolling mean}
 \usage{
-smooth_od(data, od = NULL, window = 5)
+smooth_od(data, od = NULL, window = 5, .by = NULL)
 }
 \arguments{
 \item{data}{Tidy data frame from one of the readers.}
 
-\item{od}{Name of the OD column to smooth. Defaults to \code{"od_corrected"} if
-present, otherwise \code{"od"}.}
+\item{od}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> The OD column to
+smooth, as a bare name or a string. Use \code{all_of(var)} for a
+name stored in a variable. Defaults to \code{od_corrected} if present,
+otherwise \code{od}.}
 
 \item{window}{Number of reads in the rolling mean. Must be odd; the default
 of 5 is the focal read plus two on each side.}
+
+\item{.by}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> Optional columns to
+group by for this call only, as an alternative to \code{\link[dplyr:group_by]{dplyr::group_by()}}. See
+the "Wells and groups" section.}
 }
 \value{
 \code{data} with an added column named after \code{od} with \verb{_rollmean}
@@ -31,7 +37,27 @@ Smoothing is not applied by default anywhere in the package. Methods that
 infer growth rates can struggle when reads are very dense, so smoothing is
 often used together with thinning to a coarser interval.
 }
+\section{Wells and groups}{
+
+A well is identified by \code{plate_id} and \code{well} (or \code{well} alone if there is
+no \code{plate_id} column). If \code{data} is grouped with \code{\link[dplyr:group_by]{dplyr::group_by()}}, or
+\code{.by} is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when \code{data} stacks several
+runs or files: plate and well ids repeat between runs, so group by the
+columns that tell the runs apart (for example \code{group_by(substrate, run)} or
+\code{.by = c(substrate, run)}).
+
+As in dplyr, grouped input gives grouped output, while \code{.by} applies to the
+one call and returns ungrouped data. \code{.by} can't be used on data that is
+already grouped. The class of \code{data} (data frame or tibble) is kept.
+
+A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.
+}
+
 \examples{
 f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
-smooth_od(read_bioscreen(f))
+d <- read_bioscreen(f)
+smooth_od(d)
+smooth_od(d, od = od, window = 3)
 }

@@ -223,3 +223,12 @@ test_that("four LogPhase600 plate files bind to four distinct plate_ids", {
   per_plate <- table(d$plate_id)
   expect_equal(length(unique(per_plate)), 1L)
 })
+
+test_that("per-sheet errors are not wrapped in purrr index messages", {
+  f <- system.file("extdata", "synergy_example.xlsx", package = "plateReadeR")
+  err <- expect_error(
+    read_logphase_xlsx(f, sheet = "results"),
+    "missing columns"
+  )
+  expect_no_match(conditionMessage(err), "In index")
+})

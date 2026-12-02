@@ -4,14 +4,20 @@
 \alias{flag_od_range}
 \title{Flag wells with saturated or negative OD}
 \usage{
-flag_od_range(data, saturation, od = "od")
+flag_od_range(data, saturation, od = "od", .by = NULL)
 }
 \arguments{
 \item{data}{Tidy data frame from one of the readers.}
 
 \item{saturation}{OD at or above which a read counts as saturated.}
 
-\item{od}{Name of the OD column.}
+\item{od}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> The OD column, as a
+bare name or a string. Use \code{all_of(var)} for a
+name stored in a variable.}
+
+\item{.by}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> Optional columns to
+group by for this call only, as an alternative to \code{\link[dplyr:group_by]{dplyr::group_by()}}. See
+the "Wells and groups" section.}
 }
 \value{
 \code{data} with added logical columns \code{flag_saturated} (any read at or
@@ -27,8 +33,26 @@ default threshold: supply one that suits your reader. Negative OD is
 checked on the values as read, so run this before \code{\link[=blank_correct]{blank_correct()}}, which
 clips negatives to zero.
 }
+\section{Wells and groups}{
+
+A well is identified by \code{plate_id} and \code{well} (or \code{well} alone if there is
+no \code{plate_id} column). If \code{data} is grouped with \code{\link[dplyr:group_by]{dplyr::group_by()}}, or
+\code{.by} is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when \code{data} stacks several
+runs or files: plate and well ids repeat between runs, so group by the
+columns that tell the runs apart (for example \code{group_by(substrate, run)} or
+\code{.by = c(substrate, run)}).
+
+As in dplyr, grouped input gives grouped output, while \code{.by} applies to the
+one call and returns ungrouped data. \code{.by} can't be used on data that is
+already grouped. The class of \code{data} (data frame or tibble) is kept.
+
+A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.
+}
+
 \examples{
 f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
 d <- flag_od_range(read_bioscreen(f), saturation = 2)
-unique(d[c("plate_id", "well", "flag_saturated", "flag_negative")])
+dplyr::distinct(d, plate_id, well, flag_saturated, flag_negative)
 }

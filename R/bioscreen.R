@@ -59,9 +59,7 @@ read_bioscreen <- function(
   wells_per_plate = 100,
   keep_blank = FALSE
 ) {
-  if (!file.exists(path)) {
-    rlang::abort(paste0("File not found: ", path))
-  }
+  check_file(path)
   encoding <- encoding %||% guess_bioscreen_encoding(path)
 
   lines <- readr::read_lines(
@@ -69,11 +67,11 @@ read_bioscreen <- function(
     locale = readr::locale(encoding = encoding),
     skip_empty_rows = TRUE
   )
-  lines <- trimws(sub("^\ufeff", "", lines))
+  lines <- stringr::str_trim(stringr::str_remove(lines, "^\ufeff"))
 
-  header_idx <- grep("^Time\\b", lines)[1]
+  header_idx <- stringr::str_which(lines, "^Time\\b")[1]
   if (is.na(header_idx)) {
-    rlang::abort("Could not find a header line starting with 'Time'.")
+    cli::cli_abort("Could not find a header line starting with {.val Time}.")
   }
 
   parsed <- bioscreen_split_rows(lines[header_idx:length(lines)])
@@ -90,28 +88,24 @@ read_bioscreen <- function(
     as.vector(mat[, well_cols, drop = FALSE]),
     locale = readr::locale(decimal_mark = decimal_mark)
   )
-  well_index <- ifelse(
+  well_index <- dplyr::if_else(
     well_cols == "Blank",
     0L,
     suppressWarnings(as.integer(well_cols))
   )
   if (anyNA(well_index)) {
-    rlang::abort(
-      "Well columns must be named by number (and optionally 'Blank')."
+    cli::cli_abort(
+      "Well columns must be named by number (and optionally {.val Blank})."
     )
   }
 
   n_wells <- sum(well_index > 0L)
   if (n_wells > 2L * wells_per_plate) {
-    rlang::warn(
-      paste0(
-        "Found ",
-        n_wells,
-        " wells; at most ",
-        2L * wells_per_plate,
-        " (two plates) are expected. Check `wells_per_plate`."
-      )
-    )
+    cli::cli_warn(c(
+      "Found {n_wells} wells; at most {2L * wells_per_plate} (two plates) are
+       expected.",
+      i = "Check {.arg wells_per_plate}."
+    ))
   }
 
   n <- length(seconds)
@@ -122,28 +116,32 @@ read_bioscreen <- function(
   out <- tibble::tibble(
     seconds = seconds_long,
     hours = seconds_long / 3600,
-    plate_id = ifelse(
+    plate_id = dplyr::if_else(
       is_blank,
       NA_character_,
-      paste("Plate", (index_long - 1L) %/% wells_per_plate + 1L)
+      stringr::str_c("Plate ", (index_long - 1L) %/% wells_per_plate + 1L)
     ),
-    well = ifelse(
+    well = dplyr::if_else(
       is_blank,
       "Blank",
-      sprintf("%0*d", width, (index_long - 1L) %% wells_per_plate + 1L)
+      stringr::str_pad(
+        (index_long - 1L) %% wells_per_plate + 1L,
+        width,
+        pad = "0"
+      )
     ),
     well_index = index_long,
     od = vals
   )
-  out <- thin_reads(out, thin_hours, interval_hours)
-  out[order(out$well_index, out$seconds), ]
+  thin_reads(out, thin_hours, interval_hours) |>
+    dplyr::arrange(.data$well_index, .data$seconds)
 }
 
 # Split the header and data lines of a Bioscreen export into a character
 # matrix. Text exports are whitespace separated; csv exports are comma
 # separated with quoted values. Blank rows (all fields empty) are dropped.
-bioscreen_split_rows <- function(lines) {
-  if (grepl(",", lines[1], fixed = TRUE)) {
+bioscreen_split_rows <- function(lines, call = rlang::caller_env()) {
+  if (stringr::str_detect(lines[1], stringr::fixed(","))) {
     df <- readr::read_csv(
       I(lines),
       col_types = readr::cols(.default = readr::col_character()),
@@ -151,19 +149,22 @@ bioscreen_split_rows <- function(lines) {
       progress = FALSE
     )
     header <- names(df)
-    keep <- header %in% c("Time", "Blank") | grepl("^[0-9]+$", header)
+    keep <- header %in%
+      c("Time", "Blank") |
+      stringr::str_detect(header, "^[0-9]+$")
     mat <- as.matrix(df[, keep, drop = FALSE])
     header <- header[keep]
     colnames(mat) <- header
     mat[is.na(mat)] <- ""
     mat <- mat[rowSums(mat != "") > 0, , drop = FALSE]
   } else {
-    header <- strsplit(lines[1], "\\s+")[[1]]
-    rows <- strsplit(lines[-1], "\\s+")
-    rows <- rows[lengths(rows) > 0]
+    header <- stringr::str_split_1(lines[1], "\\s+")
+    rows <- stringr::str_split(lines[-1], "\\s+")
+    rows <- purrr::discard(rows, \(r) all(r == ""))
     if (!all(lengths(rows) == length(header))) {
-      rlang::abort(
-        "Data rows do not all have the same number of fields as the header."
+      cli::cli_abort(
+        "Data rows do not all have the same number of fields as the header.",
+        call = call
       )
     }
     mat <- matrix(
@@ -174,18 +175,18 @@ bioscreen_split_rows <- function(lines) {
     colnames(mat) <- header
   }
   if (nrow(mat) == 0) {
-    rlang::abort("The file has a header but no data rows.")
+    cli::cli_abort("The file has a header but no data rows.", call = call)
   }
   list(header = header, mat = mat)
 }
 
 # Convert "HH:MM:SS" (hours may exceed 24) to seconds
-bioscreen_time_to_seconds <- function(x) {
+bioscreen_time_to_seconds <- function(x, call = rlang::caller_env()) {
   secs <- suppressWarnings(
     lubridate::period_to_seconds(lubridate::hms(x, quiet = TRUE))
   )
   if (anyNA(secs)) {
-    rlang::abort("Times must be formatted as HH:MM:SS.")
+    cli::cli_abort("Times must be formatted as {.code HH:MM:SS}.", call = call)
   }
   secs
 }

@@ -10,29 +10,47 @@ blank_correct(
   n_reads = 5,
   od = "od",
   smooth = FALSE,
-  window = 5
+  window = 5,
+  .by = NULL
 )
 }
 \arguments{
 \item{data}{Tidy data frame from one of the readers.}
 
-\item{blank}{\code{NULL} to use each well's initial reads, or the blank well(s).
-Give a data frame with columns \code{plate_id} and \code{well}, or, when \code{data}
-has no \code{plate_id} column, a character vector of well ids.}
+\item{blank}{Which wells are blanks. One of:
+\itemize{
+\item \code{NULL} (default): no blank wells; use each well's initial reads.
+\item A logical expression on the columns of \code{data}, such as
+\code{well \%in\% c("A01", "B01")}. Rows where it is \code{TRUE} are blank reads.
+It is evaluated row by row, so the same wells act as blanks on every
+plate and in every group unless the expression says otherwise.
+\item A data frame of blank wells with columns \code{plate_id} and \code{well} (or just
+\code{well} if \code{data} has no \code{plate_id}). It may also have grouping columns
+to give different blank wells per group; grouping columns it lacks mean
+the same wells are blanks in every group.
+\item A character vector of well ids, when \code{data} has no \code{plate_id} column.
+}}
 
 \item{n_reads}{Number of initial reads averaged when \code{blank = NULL}.}
 
-\item{od}{Name of the OD column.}
+\item{od}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> The OD column, as a
+bare name or a string. Use \code{all_of(var)} for a
+name stored in a variable.}
 
 \item{smooth}{If \code{TRUE}, also add a rolling-mean-smoothed copy of the
 corrected OD with \code{\link[=smooth_od]{smooth_od()}}. Off by default.}
 
 \item{window}{Window size for smoothing; see \code{\link[=smooth_od]{smooth_od()}}.}
+
+\item{.by}{<\code{\link[dplyr:dplyr_tidy_select]{tidy-select}}> Optional columns to
+group by for this call only, as an alternative to \code{\link[dplyr:group_by]{dplyr::group_by()}}. See
+the "Wells and groups" section.}
 }
 \value{
 \code{data} with added columns \code{blank_od} (the value subtracted at that
 row) and \code{od_corrected} (\code{od - blank_od}, never below zero), plus
-\code{od_corrected_rollmean} if \code{smooth = TRUE}.
+\code{od_corrected_rollmean} if \code{smooth = TRUE}. Existing columns of these
+names are replaced.
 }
 \description{
 Subtracts a blank from every read and clips the result at zero (negative OD
@@ -40,26 +58,55 @@ is not allowed). The original \code{od} is kept. Two ways to define the blank:
 }
 \details{
 \itemize{
-\item \strong{Blank wells} (\code{blank} supplied): the blank is the OD of the specified
-well(s), matched by time point within the same plate. If several blank
-wells are given for a plate their ODs are averaged at each time point.
-Every well on a plate is corrected using the blank well(s) of that plate,
-so each plate in \code{data} needs at least one blank well. Times must line up
-between wells, which the readers ensure by snapping times (see
-\code{\link[=snap_hours]{snap_hours()}}).
+\item \strong{Blank wells} (\code{blank} supplied): the blank is the OD of the blank
+well(s), matched by time point within the same plate. If a plate has
+several blank wells their ODs are averaged at each time point. Every well
+on a plate is corrected using the blank well(s) of that plate, so each
+plate in \code{data} needs at least one blank well. For grouped data the blank
+comes from the same plate in the same group. Times must line up between
+wells, which the readers ensure by snapping times (see \code{\link[=snap_hours]{snap_hours()}}).
 \item \strong{Initial reads} (\code{blank = NULL}): each well is corrected by the mean of
 its own first \code{n_reads} reads.
 }
 }
+\section{Wells and groups}{
+
+A well is identified by \code{plate_id} and \code{well} (or \code{well} alone if there is
+no \code{plate_id} column). If \code{data} is grouped with \code{\link[dplyr:group_by]{dplyr::group_by()}}, or
+\code{.by} is given, those columns are added to that key, so each well is
+handled separately within each group. Use this when \code{data} stacks several
+runs or files: plate and well ids repeat between runs, so group by the
+columns that tell the runs apart (for example \code{group_by(substrate, run)} or
+\code{.by = c(substrate, run)}).
+
+As in dplyr, grouped input gives grouped output, while \code{.by} applies to the
+one call and returns ungrouped data. \code{.by} can't be used on data that is
+already grouped. The class of \code{data} (data frame or tibble) is kept.
+
+A warning is given if a well has more than one read at the same time
+point, which usually means runs have been stacked without grouping.
+}
+
 \examples{
 f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
 d <- read_bioscreen(f)
 # each well minus the mean of its first 5 reads
 blank_correct(d)
 # wells 001 and 002 on each plate are blanks
+blank_correct(d, blank = well \%in\% c("001", "002"))
+# the same, with a table of blank wells
 blanks <- data.frame(
   plate_id = rep(c("Plate 1", "Plate 2"), each = 2),
   well = c("001", "002", "001", "002")
 )
 blank_correct(d, blank = blanks)
+
+# two runs that reuse the same plate and well ids: group by run
+runs <- dplyr::bind_rows(a = d, b = d, .id = "run")
+runs |>
+  dplyr::group_by(run) |>
+  blank_correct(blank = well \%in\% c("001", "002")) |>
+  smooth_od()
+# or for one call only
+blank_correct(runs, .by = run)
 }

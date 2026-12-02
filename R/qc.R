@@ -1,7 +1,7 @@
 # Quality control helpers. These work on the tidy output of any reader: a data
 # frame with `seconds`, `well`, an OD column and (optionally) `plate_id`. A well
-# is identified by `plate_id` and `well`, or by `well` alone if there is no
-# `plate_id` column.
+# is identified by the dplyr grouping (or `.by`) columns plus `plate_id` (if
+# present) and `well`; see qc_setup().
 
 #' Flag wells with saturated or negative OD
 #'
@@ -15,27 +15,31 @@
 #'
 #' @param data Tidy data frame from one of the readers.
 #' @param saturation OD at or above which a read counts as saturated.
-#' @param od Name of the OD column.
+#' @param od <[`tidy-select`][dplyr::dplyr_tidy_select]> The OD column, as a
+#'   bare name or a string. Use `all_of(var)` for a
+#'   name stored in a variable.
+#' @param .by <[`tidy-select`][dplyr::dplyr_tidy_select]> Optional columns to
+#'   group by for this call only, as an alternative to [dplyr::group_by()]. See
+#'   the "Wells and groups" section.
 #'
+#' @inheritSection smooth_od Wells and groups
 #' @return `data` with added logical columns `flag_saturated` (any read at or
 #'   above `saturation`) and `flag_negative` (any read below zero).
 #' @export
 #' @examples
 #' f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
 #' d <- flag_od_range(read_bioscreen(f), saturation = 2)
-#' unique(d[c("plate_id", "well", "flag_saturated", "flag_negative")])
-flag_od_range <- function(data, saturation, od = "od") {
-  check_qc_data(data, od)
-  if (!is.numeric(saturation) || length(saturation) != 1 || is.na(saturation)) {
-    rlang::abort("`saturation` must be a single number.")
-  }
-  g <- well_group(data)
-  x <- data[[od]]
-  data$flag_saturated <- ave_well(x >= saturation, g, function(v) {
-    any(v, na.rm = TRUE)
-  })
-  data$flag_negative <- ave_well(x < 0, g, function(v) any(v, na.rm = TRUE))
-  data
+#' dplyr::distinct(d, plate_id, well, flag_saturated, flag_negative)
+flag_od_range <- function(data, saturation, od = "od", .by = NULL) {
+  qc <- qc_setup(data, rlang::enquo(od), rlang::enquo(.by))
+  check_number(saturation, "saturation")
+  out <- dplyr::mutate(
+    dplyr::ungroup(data),
+    flag_saturated = any(.data[[qc$od]] >= .env$saturation, na.rm = TRUE),
+    flag_negative = any(.data[[qc$od]] < 0, na.rm = TRUE),
+    .by = dplyr::all_of(qc$keys)
+  )
+  restore_groups(out, data)
 }
 
 #' Blank-correct OD
@@ -43,29 +47,42 @@ flag_od_range <- function(data, saturation, od = "od") {
 #' Subtracts a blank from every read and clips the result at zero (negative OD
 #' is not allowed). The original `od` is kept. Two ways to define the blank:
 #'
-#' * **Blank wells** (`blank` supplied): the blank is the OD of the specified
-#'   well(s), matched by time point within the same plate. If several blank
-#'   wells are given for a plate their ODs are averaged at each time point.
-#'   Every well on a plate is corrected using the blank well(s) of that plate,
-#'   so each plate in `data` needs at least one blank well. Times must line up
-#'   between wells, which the readers ensure by snapping times (see
-#'   [snap_hours()]).
+#' * **Blank wells** (`blank` supplied): the blank is the OD of the blank
+#'   well(s), matched by time point within the same plate. If a plate has
+#'   several blank wells their ODs are averaged at each time point. Every well
+#'   on a plate is corrected using the blank well(s) of that plate, so each
+#'   plate in `data` needs at least one blank well. For grouped data the blank
+#'   comes from the same plate in the same group. Times must line up between
+#'   wells, which the readers ensure by snapping times (see [snap_hours()]).
 #' * **Initial reads** (`blank = NULL`): each well is corrected by the mean of
 #'   its own first `n_reads` reads.
 #'
 #' @param data Tidy data frame from one of the readers.
-#' @param blank `NULL` to use each well's initial reads, or the blank well(s).
-#'   Give a data frame with columns `plate_id` and `well`, or, when `data`
-#'   has no `plate_id` column, a character vector of well ids.
+#' @param blank Which wells are blanks. One of:
+#'   * `NULL` (default): no blank wells; use each well's initial reads.
+#'   * A logical expression on the columns of `data`, such as
+#'     `well %in% c("A01", "B01")`. Rows where it is `TRUE` are blank reads.
+#'     It is evaluated row by row, so the same wells act as blanks on every
+#'     plate and in every group unless the expression says otherwise.
+#'   * A data frame of blank wells with columns `plate_id` and `well` (or just
+#'     `well` if `data` has no `plate_id`). It may also have grouping columns
+#'     to give different blank wells per group; grouping columns it lacks mean
+#'     the same wells are blanks in every group.
+#'   * A character vector of well ids, when `data` has no `plate_id` column.
 #' @param n_reads Number of initial reads averaged when `blank = NULL`.
-#' @param od Name of the OD column.
+#' @param od <[`tidy-select`][dplyr::dplyr_tidy_select]> The OD column, as a
+#'   bare name or a string. Use `all_of(var)` for a
+#'   name stored in a variable.
 #' @param smooth If `TRUE`, also add a rolling-mean-smoothed copy of the
 #'   corrected OD with [smooth_od()]. Off by default.
 #' @param window Window size for smoothing; see [smooth_od()].
+#' @inheritParams flag_od_range
 #'
+#' @inheritSection smooth_od Wells and groups
 #' @return `data` with added columns `blank_od` (the value subtracted at that
 #'   row) and `od_corrected` (`od - blank_od`, never below zero), plus
-#'   `od_corrected_rollmean` if `smooth = TRUE`.
+#'   `od_corrected_rollmean` if `smooth = TRUE`. Existing columns of these
+#'   names are replaced.
 #' @export
 #' @examples
 #' f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
@@ -73,86 +90,64 @@ flag_od_range <- function(data, saturation, od = "od") {
 #' # each well minus the mean of its first 5 reads
 #' blank_correct(d)
 #' # wells 001 and 002 on each plate are blanks
+#' blank_correct(d, blank = well %in% c("001", "002"))
+#' # the same, with a table of blank wells
 #' blanks <- data.frame(
 #'   plate_id = rep(c("Plate 1", "Plate 2"), each = 2),
 #'   well = c("001", "002", "001", "002")
 #' )
 #' blank_correct(d, blank = blanks)
+#'
+#' # two runs that reuse the same plate and well ids: group by run
+#' runs <- dplyr::bind_rows(a = d, b = d, .id = "run")
+#' runs |>
+#'   dplyr::group_by(run) |>
+#'   blank_correct(blank = well %in% c("001", "002")) |>
+#'   smooth_od()
+#' # or for one call only
+#' blank_correct(runs, .by = run)
 blank_correct <- function(
   data,
   blank = NULL,
   n_reads = 5,
   od = "od",
   smooth = FALSE,
-  window = 5
+  window = 5,
+  .by = NULL
 ) {
-  check_qc_data(data, od)
-  has_plate <- "plate_id" %in% names(data)
+  qc <- qc_setup(data, rlang::enquo(od), rlang::enquo(.by))
+  out <- dplyr::ungroup(data)
+  # Evaluate first so that a NULL passed through a variable also means "no
+  # blank wells"
+  blank <- rlang::eval_tidy(rlang::enquo(blank), out)
 
   if (is.null(blank)) {
-    if (!is.numeric(n_reads) || length(n_reads) != 1 || n_reads < 1) {
-      rlang::abort("`n_reads` must be a single positive number.")
-    }
-    data$blank_od <- ave_well(
-      data[[od]],
-      well_group(data),
-      function(v) mean(utils::head(v, n_reads), na.rm = TRUE),
-      seconds = data$seconds
+    check_count(n_reads, "n_reads")
+    first_mean <- function(v) mean(utils::head(v, n_reads), na.rm = TRUE)
+    out <- dplyr::mutate(
+      out,
+      blank_od = in_time_order(.data[[qc$od]], .data$seconds, first_mean),
+      .by = dplyr::all_of(qc$keys)
     )
   } else {
-    blank <- normalise_blank(blank, has_plate)
-    key_data <- plate_well_key(data)
-    key_blank <- plate_well_key(blank)
-    is_blank <- key_data %in% key_blank
-    missing <- setdiff(key_blank, unique(key_data))
-    if (length(missing) > 0) {
-      rlang::abort(paste0(
-        "Blank well(s) not found in `data`: ",
-        paste(missing, collapse = ", ")
-      ))
-    }
-    plates <- if (has_plate) {
-      as.character(data$plate_id)
-    } else {
-      rep("all", nrow(data))
-    }
-    blank_plates <- if (has_plate) as.character(blank$plate_id) else "all"
-    no_blank <- setdiff(unique(plates), blank_plates)
-    if (length(no_blank) > 0) {
-      rlang::abort(paste0(
-        "No blank well given for plate(s): ",
-        paste(no_blank, collapse = ", ")
-      ))
-    }
-
-    bd <- data.frame(
-      plate = plates[is_blank],
-      seconds = data$seconds[is_blank],
-      od = data[[od]][is_blank]
-    )
-    blank_curve <- stats::aggregate(
-      od ~ plate + seconds,
-      data = bd,
-      FUN = mean,
-      na.action = stats::na.pass
-    )
-    idx <- match(
-      paste(plates, data$seconds),
-      paste(blank_curve$plate, blank_curve$seconds)
-    )
-    if (anyNA(idx)) {
-      rlang::abort(
-        "Blank wells have no read at some time points; times do not line up. Check `seconds` or use the readers' `interval_hours` snapping."
-      )
-    }
-    data$blank_od <- blank_curve$od[idx]
+    is_blank <- blank_rows(out, blank, qc)
+    out <- add_blank_curve(out, is_blank, qc)
   }
 
-  data$od_corrected <- pmax(data[[od]] - data$blank_od, 0)
+  out <- dplyr::mutate(
+    out,
+    od_corrected = pmax(.data[[qc$od]] - .data$blank_od, 0)
+  )
+  out <- restore_groups(out, data)
   if (smooth) {
-    data <- smooth_od(data, od = "od_corrected", window = window)
+    out <- smooth_od(
+      out,
+      od = "od_corrected",
+      window = window,
+      .by = dplyr::all_of(qc$by)
+    )
   }
-  data
+  out
 }
 
 #' Smooth growth curves with a centered rolling mean
@@ -168,33 +163,62 @@ blank_correct <- function(
 #' often used together with thinning to a coarser interval.
 #'
 #' @param data Tidy data frame from one of the readers.
-#' @param od Name of the OD column to smooth. Defaults to `"od_corrected"` if
-#'   present, otherwise `"od"`.
+#' @param od <[`tidy-select`][dplyr::dplyr_tidy_select]> The OD column to
+#'   smooth, as a bare name or a string. Use `all_of(var)` for a
+#'   name stored in a variable. Defaults to `od_corrected` if present,
+#'   otherwise `od`.
 #' @param window Number of reads in the rolling mean. Must be odd; the default
 #'   of 5 is the focal read plus two on each side.
+#' @inheritParams flag_od_range
+#'
+#' @section Wells and groups:
+#' A well is identified by `plate_id` and `well` (or `well` alone if there is
+#' no `plate_id` column). If `data` is grouped with [dplyr::group_by()], or
+#' `.by` is given, those columns are added to that key, so each well is
+#' handled separately within each group. Use this when `data` stacks several
+#' runs or files: plate and well ids repeat between runs, so group by the
+#' columns that tell the runs apart (for example `group_by(substrate, run)` or
+#' `.by = c(substrate, run)`).
+#'
+#' As in dplyr, grouped input gives grouped output, while `.by` applies to the
+#' one call and returns ungrouped data. `.by` can't be used on data that is
+#' already grouped. The class of `data` (data frame or tibble) is kept.
+#'
+#' A warning is given if a well has more than one read at the same time
+#' point, which usually means runs have been stacked without grouping.
 #'
 #' @return `data` with an added column named after `od` with `_rollmean`
 #'   appended (for example `od_rollmean` or `od_corrected_rollmean`).
 #' @export
 #' @examples
 #' f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
-#' smooth_od(read_bioscreen(f))
-smooth_od <- function(data, od = NULL, window = 5) {
-  od <- od %||% if ("od_corrected" %in% names(data)) "od_corrected" else "od"
-  check_qc_data(data, od)
-  if (
-    !is.numeric(window) || length(window) != 1 || window < 1 || window %% 2 != 1
-  ) {
-    rlang::abort("`window` must be a single odd positive number.")
+#' d <- read_bioscreen(f)
+#' smooth_od(d)
+#' smooth_od(d, od = od, window = 3)
+smooth_od <- function(data, od = NULL, window = 5, .by = NULL) {
+  qc <- qc_setup(
+    data,
+    rlang::enquo(od),
+    rlang::enquo(.by),
+    od_default = default_od(data)
+  )
+  if (!rlang::is_scalar_integerish(window) || window < 1 || window %% 2 != 1) {
+    cli::cli_abort("{.arg window} must be a single odd positive number.")
   }
   half <- (window - 1) / 2
-  data[[paste0(od, "_rollmean")]] <- ave_well(
-    data[[od]],
-    well_group(data),
-    function(v) slider::slide_dbl(v, mean, .before = half, .after = half),
-    seconds = data$seconds
+  rollmean <- function(v) {
+    slider::slide_dbl(v, mean, .before = half, .after = half)
+  }
+  out <- dplyr::mutate(
+    dplyr::ungroup(data),
+    "{qc$od}_rollmean" := in_time_order(
+      .data[[qc$od]],
+      .data$seconds,
+      rollmean
+    ),
+    .by = dplyr::all_of(qc$keys)
   )
-  data
+  restore_groups(out, data)
 }
 
 #' Flag wells whose blank-corrected signal never rises
@@ -210,106 +234,247 @@ smooth_od <- function(data, od = NULL, window = 5) {
 #' @param min_rise Smallest rise in OD (maximum minus starting level) for a
 #'   well to count as growing.
 #' @param n_reads Number of initial reads averaged to get the starting level.
-#' @param od Name of the blank-corrected OD column.
+#' @param od <[`tidy-select`][dplyr::dplyr_tidy_select]> The blank-corrected
+#'   OD column, as a bare name or a string. Use `all_of(var)` for a
+#'   name stored in a variable.
+#' @inheritParams flag_od_range
 #'
+#' @inheritSection smooth_od Wells and groups
 #' @return `data` with added well-level logical column `flag_no_growth`. It is
 #'   `NA` for wells with no readings (for example unused wells).
 #' @export
 #' @examples
 #' f <- system.file("extdata", "bioscreen_example.txt", package = "plateReadeR")
-#' d <- flag_no_growth(blank_correct(read_bioscreen(f)))
-#' unique(d[c("plate_id", "well", "flag_no_growth")])
+#' d <- read_bioscreen(f) |>
+#'   blank_correct() |>
+#'   flag_no_growth()
+#' dplyr::distinct(d, plate_id, well, flag_no_growth)
 flag_no_growth <- function(
   data,
   min_rise = 0.05,
   n_reads = 5,
-  od = "od_corrected"
+  od = "od_corrected",
+  .by = NULL
 ) {
-  if (!od %in% names(data)) {
-    rlang::abort(paste0(
-      "Column `",
-      od,
-      "` not found; run blank_correct() first."
-    ))
+  od <- rlang::enquo(od)
+  od_expr <- rlang::quo_get_expr(od)
+  asks_corrected <- identical(od_expr, "od_corrected") ||
+    identical(od_expr, quote(od_corrected))
+  if (asks_corrected && !"od_corrected" %in% names(data)) {
+    cli::cli_abort(
+      "Column {.field od_corrected} not found; run {.fn blank_correct} first."
+    )
   }
-  check_qc_data(data, od)
-  g <- well_group(data)
-  rise <- ave_well(
-    data[[od]],
-    g,
-    function(v) {
-      if (all(is.na(v))) {
-        return(NA_real_)
-      }
-      max(v, na.rm = TRUE) - mean(utils::head(v, n_reads), na.rm = TRUE)
-    },
-    seconds = data$seconds
+  qc <- qc_setup(data, od, rlang::enquo(.by))
+  check_number(min_rise, "min_rise")
+  check_count(n_reads, "n_reads")
+  rise <- function(v) {
+    if (all(is.na(v))) {
+      return(NA_real_)
+    }
+    max(v, na.rm = TRUE) - mean(utils::head(v, n_reads), na.rm = TRUE)
+  }
+  out <- dplyr::mutate(
+    dplyr::ungroup(data),
+    flag_no_growth = in_time_order(.data[[qc$od]], .data$seconds, rise) <
+      .env$min_rise,
+    .by = dplyr::all_of(qc$keys)
   )
-  data$flag_no_growth <- rise < min_rise
-  data
+  restore_groups(out, data)
 }
 
 # Helpers ----------------------------------------------------------------
 
-check_qc_data <- function(data, od) {
-  needed <- c("seconds", "well", od)
-  absent <- setdiff(needed, names(data))
-  if (length(absent) > 0) {
-    rlang::abort(paste0(
-      "`data` is missing column(s): ",
-      paste(absent, collapse = ", ")
-    ))
+# Validate the inputs shared by the QC functions and work out the well key.
+# `od` and `by` are quosures. Returns the OD column name, the `.by` column
+# names and the key columns (groups or `.by`, then `plate_id`, then `well`).
+qc_setup <- function(
+  data,
+  od,
+  by,
+  od_default = NULL,
+  call = rlang::caller_env()
+) {
+  check_data_frame(data, call = call)
+  od <- select_one(od, data, default = od_default, arg = "od", call = call)
+  by <- names(tidyselect::eval_select(
+    by,
+    data,
+    allow_rename = FALSE,
+    error_call = call
+  ))
+  groups <- dplyr::group_vars(data)
+  if (length(by) > 0 && length(groups) > 0) {
+    cli::cli_abort(
+      c(
+        "Can't supply {.arg .by} when {.arg data} is a grouped data frame.",
+        i = "{.arg data} is grouped by {.field {groups}}."
+      ),
+      call = call
+    )
   }
-  invisible(TRUE)
+  check_columns(data, c("seconds", "well"), call = call)
+  keys <- unique(c(groups, by, intersect("plate_id", names(data)), "well"))
+  check_unique_reads(data, keys)
+  list(od = od, by = by, keys = keys)
 }
 
-# Grouping factor identifying each well
-well_group <- function(data) {
-  if ("plate_id" %in% names(data)) {
-    interaction(data$plate_id, data$well, drop = TRUE, lex.order = TRUE)
-  } else {
-    factor(data$well)
-  }
+# Default OD column for smoothing and plotting
+default_od <- function(data) {
+  if ("od_corrected" %in% names(data)) "od_corrected" else "od"
 }
 
-# Apply `fn` to the values of each well and return a vector aligned with the
-# rows of `data` (`fn` returns one value per well, recycled over its rows). If
-# `seconds` is supplied, each well's values are in time order when `fn` is
-# called, so "first n reads" is correct.
-ave_well <- function(x, g, fn, seconds = NULL) {
-  idx <- split(seq_along(x), g)
-  if (!is.null(seconds)) {
-    idx <- lapply(idx, function(i) i[order(seconds[i])])
+# Re-apply the grouping of `original` to `out` (a modified, ungrouped copy)
+restore_groups <- function(out, original) {
+  if (!dplyr::is_grouped_df(original)) {
+    return(out)
   }
-  vals <- lapply(idx, function(i) fn(x[i]))
-  out <- vector(mode(vals[[1]]), length(x))
-  for (k in seq_along(idx)) {
-    out[idx[[k]]] <- vals[[k]]
+  dplyr::grouped_df(
+    out,
+    dplyr::group_vars(original),
+    drop = dplyr::group_by_drop_default(original)
+  )
+}
+
+# Apply `fn` to `x` taken in time order and return the result in the original
+# row order. A single value is returned as is (recycled by mutate()).
+in_time_order <- function(x, seconds, fn) {
+  o <- order(seconds)
+  res <- fn(x[o])
+  if (length(res) == 1L) {
+    return(res)
   }
+  out <- res
+  out[o] <- res
   out
 }
 
-plate_well_key <- function(df) {
-  if ("plate_id" %in% names(df)) {
-    paste(df$plate_id, df$well, sep = "|")
-  } else {
-    as.character(df$well)
+# Warn when a well has more than one read at a time point. This is what
+# happens when runs that reuse plate and well ids are stacked without
+# grouping, and it would silently pool their curves.
+check_unique_reads <- function(data, keys) {
+  if (vctrs::vec_duplicate_any(data[c(keys, "seconds")])) {
+    cli::cli_warn(c(
+      "Some wells have more than one read at the same time point, so their
+       rows are pooled.",
+      i = "If {.arg data} combines several runs, group it by the run columns
+           with {.fn dplyr::group_by} or {.arg .by}."
+    ))
   }
+  invisible(keys)
 }
 
-normalise_blank <- function(blank, has_plate) {
+# Logical vector marking the blank reads, from the `blank` argument of
+# blank_correct().
+# `value` is the evaluated argument.
+blank_rows <- function(data, value, qc, call = rlang::caller_env()) {
+  if (is.data.frame(value) || is.character(value)) {
+    return(blank_rows_from_table(data, value, qc, call = call))
+  }
+  if (!is.logical(value)) {
+    cli::cli_abort(
+      "{.arg blank} must be a logical expression, a data frame of blank
+       wells or {.code NULL}, not {.obj_type_friendly {value}}.",
+      call = call
+    )
+  }
+  if (length(value) != nrow(data)) {
+    cli::cli_abort(
+      "{.arg blank} must give one value per row of {.arg data}
+       ({nrow(data)}), not {length(value)}.",
+      call = call
+    )
+  }
+  value %in% TRUE
+}
+
+blank_rows_from_table <- function(data, blank, qc, call) {
+  has_plate <- "plate_id" %in% names(data)
   if (is.character(blank) && !has_plate) {
-    blank <- data.frame(well = blank)
+    blank <- tibble::tibble(well = blank)
   }
   if (
     !is.data.frame(blank) ||
       !"well" %in% names(blank) ||
       (has_plate && !"plate_id" %in% names(blank))
   ) {
-    rlang::abort(
-      "`blank` must be a data frame with `plate_id` and `well` columns (or a character vector of wells if `data` has no `plate_id`)."
+    cli::cli_abort(
+      "{.arg blank} must be a data frame with {.field plate_id} and
+       {.field well} columns (or a character vector of wells if {.arg data}
+       has no {.field plate_id}).",
+      call = call
     )
   }
   blank$well <- as.character(blank$well)
-  blank
+  # Columns of `blank` that pick out the blank wells. Group columns missing
+  # from `blank` mean "this well in every group".
+  match_cols <- intersect(qc$keys, names(blank))
+  ignored <- setdiff(intersect(names(blank), names(data)), match_cols)
+  if (length(ignored) > 0) {
+    cli::cli_abort(
+      c(
+        "{.arg blank} has column{?s} {.field {ignored}} that {?is/are} not
+         part of the well key.",
+        i = "Group {.arg data} by {.field {ignored}} with {.fn dplyr::group_by}
+             or {.arg .by} to choose blank wells per group."
+      ),
+      call = call
+    )
+  }
+  wanted <- blank[match_cols]
+  found <- vctrs::vec_in(wanted, data[match_cols])
+  if (!all(found)) {
+    missing <- format_keys(vctrs::vec_unique(vctrs::vec_slice(wanted, !found)))
+    cli::cli_abort(
+      "Blank well{?s} not found in {.arg data}: {missing}.",
+      call = call
+    )
+  }
+  vctrs::vec_in(data[match_cols], wanted)
+}
+
+# Add `blank_od`: the mean blank read of each plate (within each group) at
+# each time point.
+add_blank_curve <- function(data, is_blank, qc, call = rlang::caller_env()) {
+  # A "plate" is one plate within one group: blanks are only used for wells of
+  # the same plate and the same group.
+  plate_cols <- setdiff(qc$keys, "well")
+  plates <- data[plate_cols]
+  no_blank <- !vctrs::vec_in(plates, vctrs::vec_slice(plates, is_blank))
+  if (any(no_blank)) {
+    if (length(plate_cols) == 0) {
+      cli::cli_abort("No blank well found in {.arg data}.", call = call)
+    }
+    shown <- format_keys(vctrs::vec_unique(vctrs::vec_slice(plates, no_blank)))
+    cli::cli_abort(
+      "No blank well given for plate{?s}: {shown}.",
+      call = call
+    )
+  }
+
+  read_cols <- c(plate_cols, "seconds")
+  curve <- dplyr::summarise(
+    vctrs::vec_slice(data, is_blank),
+    .blank_od = mean(.data[[qc$od]]),
+    .by = dplyr::all_of(read_cols)
+  )
+  if (!all(vctrs::vec_in(data[read_cols], curve[read_cols]))) {
+    cli::cli_abort(
+      c(
+        "Blank wells have no read at some time points; times do not line up.",
+        i = "Check {.field seconds} or use the readers' {.arg interval_hours}
+             snapping."
+      ),
+      call = call
+    )
+  }
+  data$blank_od <- NULL
+  out <- dplyr::left_join(
+    data,
+    curve,
+    by = read_cols,
+    relationship = "many-to-one",
+    na_matches = "na"
+  )
+  dplyr::rename(out, blank_od = ".blank_od")
 }
